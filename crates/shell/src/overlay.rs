@@ -630,6 +630,11 @@ impl Overlay {
             v.push((0, y, self.m.w, y + strip, 0));
         }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
+        // The whole strip takes clicks, so that a right click between the islands is the bar's.
+        if st.cfg.bar.click_anywhere && self.bar.iter().any(|b| b.0 == Island::Status && self.side.shows(b.0)) {
+            let (top, bottom) = self.click_strip(st);
+            v.push((0, (top * k) as i32, self.m.w, (bottom * k).ceil() as i32, 0));
+        }
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
@@ -701,6 +706,19 @@ impl Overlay {
         Some(f(&cx, surface))
     }
     /// What is at a point, from the top layer down.
+    /// The band along the screen's edge that the bar lives in.
+    fn click_strip(&self, st: &State) -> (f32, f32) {
+        let high = 2.0 * layout::MARGIN + crate::views::bar::PILL_H;
+        if st.cfg.bar.edge == Edge::Bottom {
+            (self.ctx.h - high, self.ctx.h)
+        } else {
+            (0.0, high)
+        }
+    }
+    pub fn on_strip(&self, st: &State, y: f32) -> bool {
+        let (top, bottom) = self.click_strip(st);
+        st.cfg.bar.click_anywhere && (top..=bottom).contains(&y)
+    }
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.

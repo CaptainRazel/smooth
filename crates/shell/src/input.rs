@@ -384,7 +384,12 @@ impl App {
             // The menu was in the way of whatever is under it: this click only closed it.
             return;
         }
-        let Some((slot, place)) = hit else { return };
+        let Some((slot, place)) = hit else {
+            if button == Button::Right && self.screens[n].on_strip(&self.st, y) {
+                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            }
+            return;
+        };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if self.is_island(n, slot) && button == Button::Left {
                 win::capture(Some(h));

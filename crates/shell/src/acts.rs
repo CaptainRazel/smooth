@@ -367,6 +367,13 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::RunAdmin(program) => {
+                self.expect();
+                self.close(false);
+                util::thread("open as administrator", move || {
+                    util::run(&program, "", true);
+                });
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);

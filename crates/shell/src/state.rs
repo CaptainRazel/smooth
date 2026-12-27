@@ -70,6 +70,8 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
+    /// What a right click on the Start button offers.
+    Start,
     /// The languages to choose from.
     Language,
     Stash(u64),
@@ -178,6 +180,8 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
+    /// A program started as administrator.
+    RunAdmin(String),
     /// BatteryHub: a device by name, and its place from 1; place 0 asks for the menu.
     Battery(String, usize),
     CloseWindow(isize),
