@@ -120,6 +120,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             None,
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+            None,
+            if st.cfg.bar.icons.contains_key("start:") {
+                i(g::RESTART, tr("Original icon"), Act::ResetIcon("start:".into()))
+            } else {
+                i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon("start:".into()))
+            },
         ],
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
