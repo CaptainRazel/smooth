@@ -250,6 +250,21 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
+            l.toggle(tr("Right-click anywhere on the bar"), tr("Empty places along the bar open its menu"), cfg.bar.click_anywhere, |c| c.bar.click_anywhere ^= true);
+            l.section(tr("Start menu items"));
+            for e in super::menu::start_entries().into_iter().filter(|e| e.id != "settings") {
+                let id = e.id;
+                l.switch(e.label.trim_end_matches(['›', ' ']), "", !cfg.bar.start_hidden.iter().any(|h| h == id), Act::Set(std::rc::Rc::new(move |c: &mut Config| {
+                    let hidden = &mut c.bar.start_hidden;
+                    match hidden.iter().position(|h| h == id) {
+                        Some(i) => {
+                            hidden.remove(i);
+                        }
+                        None => hidden.push(id.to_owned()),
+                    }
+                })));
+            }
+            l.section(tr("Panels"));
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),

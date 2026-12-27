@@ -29,6 +29,39 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+pub(crate) struct Entry {
+    pub id: &'static str,
+    group: u8,
+    glyph: char,
+    pub label: &'static str,
+    act: Act,
+}
+/// What the Start button's menu can offer, in the order of the Windows one.
+pub(crate) fn start_entries() -> Vec<Entry> {
+    let e = |id, group, glyph, label, act| Entry { id, group, glyph, label, act };
+    let url = |target: &str| Act::Url(target.into());
+    vec![
+        e("apps", 0, g::APPS, tr("Installed apps"), url("ms-settings:appsfeatures")),
+        e("mobility", 0, '\u{E770}', tr("Mobility Center"), url("mblctr.exe")),
+        e("power-options", 0, g::BOLT, tr("Power Options"), url("powercfg.cpl")),
+        e("events", 0, g::INFO, tr("Event Viewer"), url("eventvwr.msc")),
+        e("system", 0, '\u{E7F4}', tr("System"), url("ms-settings:about")),
+        e("devices", 0, '\u{E772}', tr("Device Manager"), url("devmgmt.msc")),
+        e("network", 0, g::GLOBE, tr("Network Connections"), url("ncpa.cpl")),
+        e("disks", 0, '\u{EDA2}', tr("Disk Management"), url("diskmgmt.msc")),
+        e("computer", 0, '\u{E977}', tr("Computer Management"), url("compmgmt.msc")),
+        e("terminal", 0, '\u{E756}', tr("Terminal"), url("wt.exe")),
+        e("terminal-admin", 0, g::SHIELD, tr("Terminal (Admin)"), Act::RunAdmin("wt.exe".into())),
+        e("tasks", 1, g::SPEED, tr("Task Manager"), url("taskmgr.exe")),
+        e("settings", 1, g::SETTINGS, tr("Settings"), url("ms-settings:")),
+        e("explorer", 1, g::FOLDER, tr("File Explorer"), url("explorer.exe")),
+        e("search", 1, g::SEARCH, tr("Search"), Act::Open(What::Start)),
+        e("run", 1, g::WINDOW, tr("Run"), url("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
+        e("shutdown", 2, g::POWER, tr("Shut down or sign out  ›"), Act::Open(What::Menu(Menu::Power))),
+        e("desktop", 2, g::SCREEN, tr("Desktop"), Act::ShowDesktop),
+    ]
+}
+
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -120,13 +153,28 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             None,
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
-            None,
-            if st.cfg.bar.icons.contains_key("start:") {
+        ],
+        Menu::Start => {
+            let mut v = vec![];
+            let mut group = None;
+            for e in start_entries() {
+                if e.id != "settings" && st.cfg.bar.start_hidden.iter().any(|h| h == e.id) {
+                    continue;
+                }
+                if group.is_some_and(|g| g != e.group) {
+                    v.push(None);
+                }
+                group = Some(e.group);
+                v.push(i(e.glyph, e.label, e.act));
+            }
+            v.push(None);
+            v.push(if st.cfg.bar.icons.contains_key("start:") {
                 i(g::RESTART, tr("Original icon"), Act::ResetIcon("start:".into()))
             } else {
                 i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon("start:".into()))
-            },
-        ],
+            });
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
