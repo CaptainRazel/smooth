@@ -180,6 +180,10 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
+    /// A second menu beside the open one.
+    Submenu(Menu),
+    /// The bell by the clock: notifications.
+    Bell,
     /// A program started as administrator.
     RunAdmin(String),
     /// BatteryHub: a device by name, and its place from 1; place 0 asks for the menu.
@@ -393,6 +397,8 @@ pub struct State {
     pub search_only: bool,
     /// The pointer is on the button for the desktop.
     pub desktop_hover: bool,
+    /// Where a dragged file is resting, since when, and whether that has been acted on.
+    pub rest: Option<(String, std::time::Instant, bool)>,
     /// Wireless devices as BatteryHub reads them: kind, percent, charging, name.
     pub wireless: Vec<(String, u8, bool, String)>,
     pub screens: Vec<os::power::Screen>,
@@ -487,6 +493,7 @@ impl State {
             battery: None,
             search_only: false,
             desktop_hover: false,
+            rest: None,
             wireless: Vec::new(),
             screens: vec![],
             mode: None,

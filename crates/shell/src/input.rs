@@ -250,7 +250,7 @@ impl App {
     /// The pointer is at a point of screen `n`, or has left it.
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
-        let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
+        let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || matches!(s, Slot::Menu | Slot::Sub)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
@@ -264,6 +264,19 @@ impl App {
         if self.st.desktop_hover != over {
             self.st.desktop_hover = over;
             self.dirty |= crate::views::topic::POWER;
+        }
+        // Resting on a line with a list opens it; another line of the menu closes it.
+        if let Some((_, Slot::Menu, Some(p))) = hit {
+            if let Some((act, from)) = self.screens[n].spot(Slot::Menu, p).map(|(s, r)| (s.act.clone(), r)) {
+                let want = match act {
+                    Act::Submenu(m) => Some(crate::overlay::Panel { what: What::Menu(m), monitor: self.screens[n].m.id, from }),
+                    _ => None,
+                };
+                if want.is_some() != self.shown.sub.is_some() {
+                    self.shown.sub = want;
+                    self.dirty |= topic::VIEW;
+                }
+            }
         }
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
@@ -379,7 +392,7 @@ impl App {
         self.hide_tip();
         self.show_focus(None);
         let hit = self.screens[n].hit(&self.st, x, y);
-        if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
+        if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu | Slot::Sub, _))) {
             self.close_menu();
             // The menu was in the way of whatever is under it: this click only closed it.
             return;
@@ -1356,9 +1369,48 @@ impl App {
                     }
                 }
                 self.cancel(Tick::Unhover);
+                self.rest_file(n, x, y, (sx, sy));
             }
-            None => self.after(Tick::Unhover, 350),
+            None => {
+                self.st.rest = None;
+                self.after(Tick::Unhover, 350)
+            }
         }
+    }
+    /// A file held still over an app brings its window up; over the corner, the desktop.
+    fn rest_file(&mut self, n: usize, x: f32, y: f32, _screen: (i32, i32)) {
+        let found = self.screens[n]
+            .hit(&self.st, x, y)
+            .and_then(|(slot, place)| Some((slot, self.screens[n].spot(slot, place?)?)))
+            .and_then(|(slot, (s, from))| match (&s.act, slot) {
+                (Act::ShowDesktop, Slot::Bar(Island::ShowDesktop)) => Some(("desktop".to_owned(), s.act.clone(), slot, from)),
+                (Act::App(id), Slot::Bar(Island::Apps)) => Some((format!("app:{id}"), s.act.clone(), slot, from)),
+                _ => None,
+            });
+        let Some((key, act, slot, from)) = found else {
+            self.st.rest = None;
+            return;
+        };
+        match &mut self.st.rest {
+            Some((k, since, done)) if *k == key => {
+                if *done || since.elapsed() < std::time::Duration::from_millis(600) {
+                    return;
+                }
+                *done = true;
+            }
+            _ => {
+                self.st.rest = Some((key, std::time::Instant::now(), false));
+                return;
+            }
+        }
+        // Only an app with a window that is not already in front: nothing is started or put away.
+        if let Act::App(id) = &act {
+            if !self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty() && !t.windows.contains(&self.st.active)) {
+                return;
+            }
+        }
+        let monitor = self.screens[n].m.id;
+        self.act(act, At { monitor, slot, from, x, y });
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;

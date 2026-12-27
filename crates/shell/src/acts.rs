@@ -34,7 +34,7 @@ impl App {
     }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        if matches!(at.slot, Slot::Menu | Slot::Sub) && !matches!(a, Act::Submenu(_)) {
             self.close_menu();
         }
         match a {
@@ -67,6 +67,20 @@ impl App {
                     let from = self.st.cfg.bar.floating_panels.then_some(at.from);
                     self.open(What::Start, Some(at.monitor), from);
                     self.st.search_only = true;
+                }
+            }
+            Act::Submenu(m) => {
+                self.shown.sub = Some(crate::overlay::Panel { what: What::Menu(m), monitor: at.monitor, from: at.from });
+                self.dirty |= topic::VIEW;
+            }
+            Act::Bell => {
+                if self.is_open(&What::Home, at.monitor) && !self.soft && self.st.tab == Tab::Notes {
+                    self.close(true)
+                } else {
+                    let from = self.st.cfg.bar.floating_panels.then_some(at.from);
+                    self.open(What::Home, Some(at.monitor), from);
+                    self.st.tab = Tab::Notes;
+                    self.dirty |= topic::VIEW;
                 }
             }
             Act::Close => self.close(true),
