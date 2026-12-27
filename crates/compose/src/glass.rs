@@ -194,6 +194,13 @@ impl Glass {
         self.frost.replace(Some(v));
         Ok(())
     }
+    /// No background, rim or shadow: only what is drawn on it.
+    pub fn bare(&self) -> Result<()> {
+        self.backdrop.SetIsVisible(false)?;
+        self.tint.SetIsVisible(false)?;
+        self.shadow.SetIsVisible(false)?;
+        self.rim.SetIsVisible(false)
+    }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
