@@ -174,6 +174,8 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
+    /// BatteryHub: a device by name, and its place from 1; place 0 asks for the menu.
+    Battery(String, usize),
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -383,8 +385,8 @@ pub struct State {
     pub search_only: bool,
     /// The pointer is on the button for the desktop.
     pub desktop_hover: bool,
-    /// Wireless devices as BatteryHub reads them: kind, percent, charging.
-    pub wireless: Vec<(String, u8, bool)>,
+    /// Wireless devices as BatteryHub reads them: kind, percent, charging, name.
+    pub wireless: Vec<(String, u8, bool, String)>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,

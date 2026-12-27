@@ -349,6 +349,16 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
+            Act::Battery(name, place) => {
+                let menu = place == 0;
+                // With BatteryHub's tray icons, click the device's own. Otherwise ask its window.
+                let start: String = name.chars().take(20).collect();
+                let icon = (!start.is_empty()).then(|| self.st.tray.iter().position(|t| t.tip.contains(&start))).flatten();
+                match icon {
+                    Some(i) => self.tray_icon(i, at, if menu { tray::Click::Right } else { tray::Click::Left }),
+                    None => jobs::battery_hub(place),
+                }
+            }
 
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);

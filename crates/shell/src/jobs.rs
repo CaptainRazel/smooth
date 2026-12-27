@@ -67,7 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
-    Wireless(Vec<(String, u8, bool)>),
+    Wireless(Vec<(String, u8, bool, String)>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -557,14 +557,27 @@ pub fn wireless(link: &Link) {
     });
 }
 
-fn devices(text: &str) -> Vec<(String, u8, bool)> {
+fn devices(text: &str) -> Vec<(String, u8, bool, String)> {
     let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
     let Some(list) = v["devices"].as_array() else { return Vec::new() };
     list.iter()
         .filter(|d| d["connected"].as_bool().unwrap_or(false))
         .filter_map(|d| {
             let percent = d["percent"].as_i64().filter(|p| (0..=100).contains(p))?;
-            Some((d["kind"].as_str()?.to_string(), percent as u8, d["charging"].as_bool().unwrap_or(false)))
+            Some((d["kind"].as_str()?.to_string(), percent as u8, d["charging"].as_bool().unwrap_or(false), d["name"].as_str().unwrap_or_default().to_string()))
         })
         .collect()
+}
+
+/// Asks BatteryHub for the history of the device at `place`, or for its menu at 0.
+pub fn battery_hub(place: usize) {
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, WM_APP};
+    unsafe {
+        let Ok(window) = FindWindowW(windows::core::w!("WirelessBatteryWnd"), None) else { return };
+        let mut process = 0;
+        GetWindowThreadProcessId(window, Some(&mut process));
+        let _ = AllowSetForegroundWindow(process);
+        // The message BatteryHub's own taskbar strip sends on a click.
+        let _ = PostMessageW(Some(window), WM_APP + 3, WPARAM(place), LPARAM(0));
+    }
 }
