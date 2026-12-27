@@ -252,6 +252,11 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        let over = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::ShowDesktop), _)));
+        if self.st.desktop_hover != over {
+            self.st.desktop_hover = over;
+            self.dirty |= crate::views::topic::POWER;
+        }
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {

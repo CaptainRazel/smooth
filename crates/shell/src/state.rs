@@ -381,6 +381,8 @@ pub struct State {
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub search_only: bool,
+    /// The pointer is on the button for the desktop.
+    pub desktop_hover: bool,
     /// Wireless devices as BatteryHub reads them: kind, percent, charging.
     pub wireless: Vec<(String, u8, bool)>,
     pub screens: Vec<os::power::Screen>,
@@ -474,6 +476,7 @@ impl State {
             net: Default::default(),
             battery: None,
             search_only: false,
+            desktop_hover: false,
             wireless: Vec::new(),
             screens: vec![],
             mode: None,
