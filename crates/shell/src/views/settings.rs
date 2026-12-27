@@ -217,6 +217,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
+            l.pick(tr("Bubble shape"), "", picks!(cfg.look.square, look.square; tr("Round") => false, tr("Square") => true));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
                 tr("Background"),

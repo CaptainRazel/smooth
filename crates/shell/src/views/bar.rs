@@ -71,7 +71,11 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let glow = if st.cfg.look.square { 8.0 } else { a.h / 2.0 };
+        let s = ui.spot(a, &whole.0, glow, whole.1);
+        if i == Island::ShowDesktop {
+            s.glow = None;
+        }
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -280,7 +284,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 return;
             }
             f.gap(4.0);
-            for (kind, percent_left, charging) in &st.wireless {
+            for (n, (kind, percent_left, charging, name)) in st.wireless.iter().enumerate() {
                 let glyph = match kind.as_str() {
                     "mouse" => '\u{E962}',
                     "headset" => '\u{E7F6}',
@@ -288,12 +292,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     "gamepad" => '\u{E7FC}',
                     _ => '\u{E702}',
                 };
-                f.gap(10.0);
+                f.gap(2.0);
+                // Left click: its history. Right click: the menu. The area goes under the picture.
+                let from = f.x;
+                let text = smooth_core::i18n::percent(*percent_left);
+                let width = 8.0 + 17.0 + 3.0 + f.sh.measure("88%", 12.5, 400, None).0.max(f.sh.measure(&text, 12.5, 400, None).0).ceil() + 1.0 + 8.0;
+                if let Some(ui) = &mut f.ui {
+                    let glow = if st.cfg.look.square { 6.0 } else { 16.0 };
+                    let s = ui.spot(rect(from, 4.0, width, f.h - 8.0), name, glow, Act::Battery(name.clone(), n + 1));
+                    s.alt = Act::Battery(name.clone(), 0);
+                    s.detail = text.clone();
+                }
+                f.gap(8.0);
                 f.icon(glyph, 15.0, if *charging { c.good } else { c.text });
                 f.gap(3.0);
-                f.sized(&smooth_core::i18n::percent(*percent_left), "88%", 12.5, 400, c.dim);
+                f.sized(&text, "88%", 12.5, 400, c.dim);
+                f.gap(8.0);
             }
-            f.gap(14.0);
+            f.gap(4.0);
             return;
         }
         Island::Status => {
@@ -306,7 +322,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, if st.cfg.look.square { 6.0 } else { 16.0 }, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                 }
@@ -507,10 +523,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(4.0);
     f.add(100.0, |ui, r| {
         let a = r.center(100.0, 32.0);
-        ui.p.fill(a, 16.0, c.track);
+        let round = if ui.st.cfg.look.square { 6.0 } else { 16.0 };
+        ui.p.fill(a, round, c.track);
         ui.p.icon(g::SEARCH, rect(a.x + 8.0, a.y, 28.0, a.h), 15.0, c.text);
         ui.text(tr("Search"), rect(a.x + 40.0, a.y, a.w - 46.0, a.h), 13.0, 400, c.text);
-        ui.spot(a, tr("Search"), 16.0, Act::SearchOnly);
+        ui.spot(a, tr("Search"), round, Act::SearchOnly);
     });
     f.gap(4.0);
     let tasks = st.tasks_on(ctx.monitor);
