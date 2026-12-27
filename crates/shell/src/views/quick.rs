@@ -9,10 +9,31 @@ use std::rc::Rc;
 
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
-const TRAY_COLS: usize = 8;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+}
+
+const HIDDEN_COLS: usize = 4;
+const CELL: f32 = 40.0;
+
+/// The icons that are not on the bar.
+fn hidden(st: &State) -> Vec<usize> {
+    tray(st).into_iter().filter(|i| !st.cfg.bar.tray_pins.contains(&st.tray[*i].pin_key)).collect()
+}
+
+fn flyout(ui: &mut Ui) {
+    let icons = hidden(ui.st);
+    let mut a = ui.p.area().inset(8.0, 8.0);
+    if icons.is_empty() {
+        ui.center(tr("No hidden icons"), a, 12.5, 400, ui.c.dim);
+    }
+    for row in icons.chunks(HIDDEN_COLS) {
+        let mut line = a.cut_top(CELL);
+        for i in row {
+            tray_icon(ui, *i, line.cut_left(CELL).center(36.0, 36.0));
+        }
+    }
 }
 
 fn tray_label(st: &State, i: usize) -> String {
@@ -24,15 +45,18 @@ fn tray_label(st: &State, i: usize) -> String {
     }
 }
 
-pub(super) fn toggle_pin(key: String) -> Act {
+pub(crate) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let tip = tray_label(ui.st, i);
+    let key = format!("tray:{}", ui.st.tray[i].pin_key);
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
+    // It can be dragged to the bar, and back behind the arrow.
+    s.drag = Some(key);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
@@ -54,8 +78,15 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + 36.0
+        }
+        Quick::Hidden => {
+            let n = hidden(st).len();
+            if n == 0 {
+                return (180.0, 56.0);
+            }
+            let cols = n.min(HIDDEN_COLS);
+            return (cols as f32 * CELL + 16.0, n.div_ceil(HIDDEN_COLS) as f32 * CELL + 16.0);
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
@@ -66,6 +97,9 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
+    if q == Quick::Hidden {
+        return flyout(ui);
+    }
     let a = ui.p.area().inset(PAD, PAD);
     match q {
         Quick::Main => main(ui, a),
@@ -79,6 +113,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
                 ui.out.body = Some((a, n as f32 * 46.0));
             }
         }
+        Quick::Hidden => {}
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -211,20 +246,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.out.body = Some((tiles, session_height(st)));
     } else {
         shortcuts(ui, tiles);
-    }
-    let icons = tray(st);
-    if !icons.is_empty() {
-        let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
-        let label = tr("Pin icons");
-        let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-        ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-            }
-        }
-        a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
@@ -366,6 +387,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
+        Quick::Hidden => {}
         Quick::Tray => {
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

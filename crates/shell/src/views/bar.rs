@@ -243,25 +243,15 @@ fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
 }
 
-fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
+fn tray(f: &mut Flow, st: &State) {
     let pins: Vec<_> = pinned_tray(st).collect();
     if pins.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
-    for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+    for &i in &pins {
+        f.add(30.0, |ui, r| super::quick::tray_icon(ui, i, r.center(30.0, 30.0)));
     }
-    if visible < pins.len() {
-        f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
-            ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
-        });
-    }
-    f.gap(5.0);
+    f.gap(4.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -270,7 +260,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
-        Island::Tray => return tray(f, st, ctx),
+        // Pinned icons sit in the clock's bubble.
+        Island::Tray => return,
         // A sliver in the corner, as Windows has it.
         Island::ShowDesktop => {
             return f.add(12.0, |ui, r| {
@@ -335,6 +326,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+            // The arrow to the hidden icons, then the pinned ones.
+            let up = if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { '\u{E70E}' } else { '\u{E70D}' };
+            f.add(30.0, |ui, r| {
+                let q = r.center(28.0, 32.0);
+                ui.p.icon(up, q, 12.0, c.text);
+                ui.spot(q, tr("Show hidden icons"), 8.0, Act::Toggle(What::Quick(Quick::Hidden))).tip = Some(tr("Show hidden icons").to_string());
+            });
+            tray(f, st);
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);

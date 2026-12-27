@@ -74,7 +74,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => POWER,
         What::Island(I::Devices) | What::Widget(I::Devices) => POWER,
@@ -191,6 +191,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
         What::Island(_) if st.cfg.look.square => 8.0,
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) => 18.0,
+        What::Quick(Quick::Hidden) => if st.cfg.look.square { 8.0 } else { 18.0 },
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
