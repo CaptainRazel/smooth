@@ -464,6 +464,13 @@ impl App {
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+                // A tray icon let go somewhere else was dragged, not clicked.
+                if let Some(key) = spot.drag.as_deref().and_then(|d| d.strip_prefix("tray:")) {
+                    if button == Button::Left && hit != Some((slot, Some(place))) {
+                        self.drop_tray(n, key.to_owned(), slot, hit, At { monitor, slot, from, x, y });
+                        return;
+                    }
+                }
                 // The page may have changed in the meantime; then this is a different button.
                 if hit != Some((slot, Some(place))) || spot.label != label {
                     return;
@@ -611,6 +618,42 @@ impl App {
                 move_item(&mut self.st.order, a, b);
                 self.windows();
             }
+        }
+    }
+    /// Onto the bar pins an icon or moves it; onto the arrow or its flyout takes it off.
+    fn drop_tray(&mut self, n: usize, key: String, from: Slot, hit: Option<(Slot, Option<Place>)>, at: At) {
+        let Some((to, place)) = hit else { return };
+        let pinned = self.st.cfg.bar.tray_pins.contains(&key);
+        let arrow = place
+            .and_then(|p| self.screens[n].spot(to, p))
+            .is_some_and(|(s, _)| matches!(s.act, Act::Toggle(What::Quick(Quick::Hidden))));
+        let flyout = matches!(self.screens[n].surface(to).map(|s| &s.what), Some(What::Quick(Quick::Hidden)));
+        if arrow || flyout {
+            if pinned && matches!(from, Slot::Bar(_)) {
+                self.act(crate::views::quick::toggle_pin(key), at);
+            }
+            return;
+        }
+        if !self.is_island(n, to) {
+            return;
+        }
+        // Before the first pinned icon whose middle is right of the pointer.
+        let index = self.screens[n].surface(to).map_or(0, |s| {
+            let own = format!("tray:{key}");
+            s.page.out.spots.iter().filter(|p| p.drag.as_ref().is_some_and(|d| d.starts_with("tray:") && *d != own) && p.r.cx() + s.rect.x < at.x).count()
+        });
+        let index = if pinned || matches!(to, Slot::Bar(Island::Status)) { index } else { usize::MAX };
+        self.act(
+            Act::Set(std::rc::Rc::new(move |cfg| {
+                let pins = &mut cfg.bar.tray_pins;
+                pins.retain(|k| *k != key);
+                let index = index.min(pins.len());
+                pins.insert(index, key.clone());
+            })),
+            at,
+        );
+        if !matches!(from, Slot::Bar(_)) {
+            self.close(true);
         }
     }
     fn drop_app(&mut self, n: usize, _id: &str) {

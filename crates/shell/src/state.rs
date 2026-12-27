@@ -51,6 +51,8 @@ pub enum What {
 pub enum Quick {
     Main,
     Tray,
+    /// The small flyout behind the arrow, with the icons that are not on the bar.
+    Hidden,
     Wifi,
     Bluetooth,
     Sound,
