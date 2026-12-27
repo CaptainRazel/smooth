@@ -60,6 +60,15 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
+            Act::SearchOnly => {
+                if self.is_open(&What::Start, at.monitor) && !self.soft {
+                    self.close(true)
+                } else {
+                    let from = self.st.cfg.bar.floating_panels.then_some(at.from);
+                    self.open(What::Start, Some(at.monitor), from);
+                    self.st.search_only = true;
+                }
+            }
             Act::Close => self.close(true),
 
             Act::App(id) => self.app(&id, at.monitor),
