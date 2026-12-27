@@ -22,6 +22,64 @@ fn hidden(st: &State) -> Vec<usize> {
     tray(st).into_iter().filter(|i| !st.cfg.bar.tray_pins.contains(&st.tray[*i].pin_key)).collect()
 }
 
+const GROUP_HEAD: f32 = 30.0;
+const CARD: f32 = 74.0;
+
+/// The notifications of each app together, the app with the newest one first.
+fn by_app(st: &State) -> Vec<Vec<usize>> {
+    let mut all: Vec<usize> = (0..st.notes.len()).collect();
+    all.sort_by_key(|i| std::cmp::Reverse(st.notes[*i].at));
+    let mut groups: Vec<Vec<usize>> = vec![];
+    for i in all {
+        match groups.iter_mut().find(|g| st.notes[g[0]].app == st.notes[i].app) {
+            Some(g) => g.push(i),
+            None => groups.push(vec![i]),
+        }
+    }
+    groups
+}
+
+fn notifications(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut top = a.cut_top(36.0);
+    if !st.notes.is_empty() {
+        ui.button(top.cut_right(86.0).inset(0.0, 3.0), None, tr("Clear all"), Kind::Normal, Act::NotesClear);
+    }
+    ui.text(tr("Notifications"), top, 14.0, 600, c.text);
+    a.cut_top(12.0);
+    if st.notes_denied {
+        ui.button(a.center(170.0, 32.0), None, tr("Allow in Windows settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+    } else if st.notes.is_empty() {
+        ui.center(tr("No new notifications"), a, 13.0, 400, c.dim);
+    } else {
+        let high = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
+        ui.out.body = Some((a, high));
+    }
+}
+
+fn note_cards(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    for group in by_app(st) {
+        let mut head = a.cut_top(GROUP_HEAD);
+        ui.sender(&st.notes[group[0]], head.cut_left(22.0).center(18.0, 18.0));
+        head.cut_left(8.0);
+        ui.text(&st.notes[group[0]].app, head, 12.5, 600, c.text);
+        for i in group {
+            let n = &st.notes[i];
+            let card = a.cut_top(CARD).inset(0.0, 3.0);
+            ui.p.fill(card, if st.cfg.look.square { 6.0 } else { 12.0 }, c.track);
+            ui.spot(card, &format!("{}: {}. {}", n.app, n.title, n.body), 8.0, Act::NoteOpen(n.id));
+            let mut r = card.inset(12.0, 6.0);
+            let mut first = r.cut_top(20.0);
+            ui.icon_button(first.cut_right(24.0).center(22.0, 22.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+            ui.right(&super::home::ago(st, n.at), first.cut_right(52.0), 11.5, 400, c.faint);
+            ui.text(&n.title, first, 13.0, 600, c.text);
+            ui.p.text(&n.body.replace('\n', " "), r, smooth_compose::TextStyle { size: 12.0, weight: 400, align: smooth_compose::Align::Left, color: c.dim, wrap: true });
+        }
+    }
+}
+
 /// The picture of a dragged icon.
 pub(super) fn ghost(ui: &mut Ui, key: &str) {
     if let Some(i) = ui.st.tray.iter().position(|t| t.pin_key == key) {
@@ -96,6 +154,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let cols = n.min(HIDDEN_COLS);
             return (cols as f32 * CELL + 16.0, n.div_ceil(HIDDEN_COLS) as f32 * CELL + 16.0);
         }
+        Quick::Notes => {
+            let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
+            PAD * 2.0 + 48.0 + if list > 0.0 { list } else { 90.0 }
+        }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
@@ -122,6 +184,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Hidden => {}
+        Quick::Notes => notifications(ui, a),
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -396,6 +459,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let mut a = ui.p.area();
     match q {
         Quick::Hidden => {}
+        Quick::Notes => note_cards(ui),
         Quick::Tray => {
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

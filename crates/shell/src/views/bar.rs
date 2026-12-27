@@ -376,7 +376,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     ui.center(&waiting.min(99).to_string(), rect(q.x + 23.0, q.y, 16.0, q.h), 11.5, 600, colour);
                 }
                 let glow = if ui.st.cfg.look.square { 6.0 } else { 16.0 };
-                ui.spot(q, tr("Notifications"), glow, Act::Bell).tip = Some(tr("Notifications").to_string());
+                ui.spot(q, tr("Notifications"), glow, Act::Toggle(What::Quick(Quick::Notes))).tip = Some(tr("Notifications").to_string());
             });
             f.gap(6.0);
             return;
