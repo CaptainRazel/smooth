@@ -22,6 +22,14 @@ fn hidden(st: &State) -> Vec<usize> {
     tray(st).into_iter().filter(|i| !st.cfg.bar.tray_pins.contains(&st.tray[*i].pin_key)).collect()
 }
 
+/// The picture of a dragged icon.
+pub(super) fn ghost(ui: &mut Ui, key: &str) {
+    if let Some(i) = ui.st.tray.iter().position(|t| t.pin_key == key) {
+        let a = ui.p.area();
+        ui.picture(&IconRef::File(format!("tray:{i}")), a.center(20.0, 20.0));
+    }
+}
+
 fn flyout(ui: &mut Ui) {
     let icons = hidden(ui.st);
     let mut a = ui.p.area().inset(8.0, 8.0);
