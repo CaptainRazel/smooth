@@ -274,6 +274,7 @@ impl App {
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
+        jobs::wireless(&link);
         let mut a = App {
             gfx,
             st,
@@ -1162,6 +1163,10 @@ impl App {
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
+            }
+            Msg::Wireless(v) => {
+                st.wireless = v;
+                self.dirty |= topic::POWER;
             }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());

@@ -381,6 +381,8 @@ pub struct State {
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub search_only: bool,
+    /// Wireless devices as BatteryHub reads them: kind, percent, charging.
+    pub wireless: Vec<(String, u8, bool)>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -472,6 +474,7 @@ impl State {
             net: Default::default(),
             battery: None,
             search_only: false,
+            wireless: Vec::new(),
             screens: vec![],
             mode: None,
             plans: vec![],
