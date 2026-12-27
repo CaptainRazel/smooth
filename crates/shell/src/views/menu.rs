@@ -57,7 +57,7 @@ pub(crate) fn start_entries() -> Vec<Entry> {
         e("explorer", 1, g::FOLDER, tr("File Explorer"), url("explorer.exe")),
         e("search", 1, g::SEARCH, tr("Search"), Act::Open(What::Start)),
         e("run", 1, g::WINDOW, tr("Run"), url("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
-        e("shutdown", 2, g::POWER, tr("Shut down or sign out  ›"), Act::Open(What::Menu(Menu::Power))),
+        e("shutdown", 2, g::POWER, tr("Shut down or sign out  ›"), Act::Submenu(Menu::Power)),
         e("desktop", 2, g::SCREEN, tr("Desktop"), Act::ShowDesktop),
     ]
 }

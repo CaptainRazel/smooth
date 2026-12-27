@@ -366,6 +366,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     ui.right(&date, rect(r.x, r.cy(), r.w, 16.0), 12.0, 400, c.text);
                 });
             });
+            // Notifications, with how many are waiting.
+            let waiting = st.notes.len();
+            f.add(if waiting > 0 { 40.0 } else { 28.0 }, |ui, r| {
+                let q = r.center(r.w, 32.0);
+                let colour = if waiting > 0 { c.accent } else { c.text };
+                ui.p.icon(g::BELL, rect(q.x, q.y, 28.0, q.h), 15.0, colour);
+                if waiting > 0 {
+                    ui.center(&waiting.min(99).to_string(), rect(q.x + 23.0, q.y, 16.0, q.h), 11.5, 600, colour);
+                }
+                let glow = if ui.st.cfg.look.square { 6.0 } else { 16.0 };
+                ui.spot(q, tr("Notifications"), glow, Act::Bell).tip = Some(tr("Notifications").to_string());
+            });
             f.gap(6.0);
             return;
         }
