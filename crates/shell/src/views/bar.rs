@@ -303,6 +303,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 f.gap(8.0);
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                for (kind, percent_left, charging) in &st.wireless {
+                    let glyph = match kind.as_str() {
+                        "mouse" => '\u{E962}',
+                        "headset" => '\u{E7F6}',
+                        "keyboard" => '\u{E765}',
+                        "gamepad" => '\u{E7FC}',
+                        _ => '\u{E702}',
+                    };
+                    f.gap(10.0);
+                    f.icon(glyph, 15.0, if *charging { c.good } else { c.text });
+                    f.gap(3.0);
+                    f.sized(&smooth_core::i18n::percent(*percent_left), "88%", 12.5, 400, c.dim);
+                }
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
