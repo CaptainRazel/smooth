@@ -462,16 +462,22 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        let own = ui.st.cfg.bar.icons.get(START).and_then(|p| ui.st.icon(p));
+        let draw = own.map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0));
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.p.icon(g::SEARCH, a, 17.0, c.text);
-        ui.spot(a, tr("Search"), 11.0, Act::SearchOnly);
+    f.gap(4.0);
+    f.add(100.0, |ui, r| {
+        let a = r.center(100.0, 32.0);
+        ui.p.fill(a, 16.0, c.track);
+        ui.p.icon(g::SEARCH, rect(a.x + 8.0, a.y, 28.0, a.h), 15.0, c.text);
+        ui.text(tr("Search"), rect(a.x + 40.0, a.y, a.w - 46.0, a.h), 13.0, 400, c.text);
+        ui.spot(a, tr("Search"), 16.0, Act::SearchOnly);
     });
+    f.gap(4.0);
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
