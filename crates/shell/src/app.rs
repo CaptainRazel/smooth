@@ -274,6 +274,7 @@ impl App {
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
+        jobs::wireless(&link);
         let mut a = App {
             gfx,
             st,
@@ -1163,6 +1164,10 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::Wireless(v) => {
+                st.wireless = v;
+                self.dirty |= topic::POWER;
+            }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1696,6 +1701,7 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
+                self.st.search_only = false;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));

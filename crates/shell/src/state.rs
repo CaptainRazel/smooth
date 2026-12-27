@@ -172,6 +172,8 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    /// Start with only its search box.
+    SearchOnly,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -378,6 +380,11 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    pub search_only: bool,
+    /// The pointer is on the button for the desktop.
+    pub desktop_hover: bool,
+    /// Wireless devices as BatteryHub reads them: kind, percent, charging.
+    pub wireless: Vec<(String, u8, bool)>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -468,6 +475,9 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            search_only: false,
+            desktop_hover: false,
+            wireless: Vec::new(),
             screens: vec![],
             mode: None,
             plans: vec![],

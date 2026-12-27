@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, row, row_spaced, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -16,11 +16,16 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    // The batteries of wireless devices have a bubble of their own, left of the clock.
+    let mut order = st.cfg.bar.order.clone();
+    if !order.contains(&Island::Devices) {
+        let at = order.iter().position(|i| *i == Island::Status).unwrap_or(order.len());
+        order.insert(at, Island::Devices);
+    }
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Devices) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -39,16 +44,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row(&items, ctx.w, GAP);
-    let corner = corner.filter(|c| {
-        let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
-        if !room {
-            items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
-        }
-        room
-    });
+    let (mut placed, corner) = if st.cfg.bar.positions.is_empty() {
+        let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+        let mut placed = row(&items, ctx.w, GAP);
+        let corner = corner.filter(|c| {
+            let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
+            if !room {
+                items.push(Item { kind: c.kind, w: c.w });
+                placed = row(&items, ctx.w, GAP);
+            }
+            room
+        });
+        (placed, corner)
+    } else {
+        let pos: Vec<Option<f32>> = items.iter().map(|i| st.cfg.bar.positions.get(&i.kind).or_else(|| st.cfg.bar.positions.get(&Island::Status).filter(|_| i.kind == Island::Devices)).copied()).collect();
+        (row_spaced(&items, &pos, ctx.w, GAP, MARGIN), None)
+    };
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);

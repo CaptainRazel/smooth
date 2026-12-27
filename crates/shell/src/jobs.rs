@@ -67,6 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    Wireless(Vec<(String, u8, bool)>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -536,4 +537,34 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+/// Follows the status file that BatteryHub writes.
+pub fn wireless(link: &Link) {
+    let link = link.clone();
+    std::thread::spawn(move || {
+        let Ok(dir) = std::env::var("LOCALAPPDATA") else { return };
+        let path = std::path::Path::new(&dir).join("WirelessBattery").join("status.json");
+        let mut last = Vec::new();
+        loop {
+            let now = std::fs::read_to_string(&path).map_or_else(|_| Vec::new(), |s| devices(&s));
+            if now != last {
+                last = now.clone();
+                link.send(Msg::Wireless(now));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(10));
+        }
+    });
+}
+
+fn devices(text: &str) -> Vec<(String, u8, bool)> {
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let Some(list) = v["devices"].as_array() else { return Vec::new() };
+    list.iter()
+        .filter(|d| d["connected"].as_bool().unwrap_or(false))
+        .filter_map(|d| {
+            let percent = d["percent"].as_i64().filter(|p| (0..=100).contains(p))?;
+            Some((d["kind"].as_str()?.to_string(), percent as u8, d["charging"].as_bool().unwrap_or(false)))
+        })
+        .collect()
 }
