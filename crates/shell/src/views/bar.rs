@@ -467,6 +467,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
+        f.add(SLOT, |ui, r| {
+        let a = r.center(36.0, 32.0);
+        ui.p.icon(g::SEARCH, a, 17.0, c.text);
+        ui.spot(a, tr("Search"), 11.0, Act::Toggle(What::Start));
+    });
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
