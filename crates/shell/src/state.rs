@@ -41,6 +41,8 @@ pub enum What {
     Windows(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
+    /// A tray icon hanging on the pointer, by its pin key.
+    Ghost(String),
     Menu(Menu),
     Tip(String),
     Settings(Page),

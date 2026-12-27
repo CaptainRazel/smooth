@@ -119,6 +119,8 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    /// A dragged tray icon: its key, the screen, and the pointer's place on it.
+    pub icon: Option<(String, isize, (f32, f32))>,
 }
 
 /// The layers of a screen, from the top.
@@ -160,6 +162,7 @@ pub struct Overlay {
     tip: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
+    ghost: Option<Surface>,
     target: Option<[Frame; 2]>,
     leaving: Vec<(Surface, Option<Carrier>)>,
     /// Drag previews fading out after a drop, and when to remove them.
@@ -227,6 +230,7 @@ impl Overlay {
             menu: None,
             tip: None,
             cargo: None,
+            ghost: None,
             target: None,
             leaving: vec![],
             fading_drags: vec![],
@@ -275,7 +279,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -452,6 +456,7 @@ impl Overlay {
             }
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
+        self.follow_icon(st, motion, shown.icon.as_ref(), dirty)?;
         if self.cargo.is_none() {
             self.pictures(motion);
         }
@@ -468,6 +473,31 @@ impl Overlay {
     }
     pub fn concerns(&self, c: &Cargo) -> bool {
         c.to.is_some_and(|l| l.monitor == self.m.id) || self.card(c).is_some()
+    }
+    /// A dragged tray icon stays under the pointer.
+    fn follow_icon(&mut self, st: &State, motion: Motion, icon: Option<&(String, isize, (f32, f32))>, dirty: u32) -> Result<()> {
+        let want = icon.filter(|i| i.1 == self.m.id).map(|(key, _, (x, y))| (What::Ghost(key.clone()), rect(x - 18.0, y - 18.0, 36.0, 36.0)));
+        if want.is_none() && self.ghost.is_none() {
+            return Ok(());
+        }
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let size = (self.m.w as f32, self.m.h as f32);
+        match (self.ghost.as_mut(), want) {
+            (Some(s), Some((what, r))) => s.update(&cx, &what, r, dirty, None)?,
+            (None, Some((what, r))) => {
+                let s = Surface::new(&cx, &self.style, size, &what, r, (0.0, 0.0))?;
+                self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                s.glass.show()?;
+                self.ghost = Some(s);
+            }
+            (Some(_), None) => {
+                let s = self.ghost.take().unwrap();
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, None));
+            }
+            (None, None) => {}
+        }
+        Ok(())
     }
     /// The pointer moves with a window, or without one again. Screens next to each other each show
     /// their part of the picture.
@@ -646,7 +676,7 @@ impl Overlay {
                 }
             }
         }
-        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
+        for s in [&mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten() {
             s.swapped = false;
         }
         out
@@ -884,7 +914,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {

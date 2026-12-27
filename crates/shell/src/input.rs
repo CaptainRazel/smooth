@@ -127,6 +127,14 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
+            Grab::Press { x: px, y: py, drag: Some(d), button: Button::Left, .. } if d.starts_with("tray:") => {
+                if (x - px).hypot(y - py) > APP_DRAG {
+                    let key = d["tray:".len()..].to_owned();
+                    self.hide_tip();
+                    self.shown.icon = Some((key, self.screens[n].m.id, (x, y)));
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
                 let far = (x - px).hypot(y - py);
                 if *button != Button::Left {
@@ -457,6 +465,9 @@ impl App {
         let monitor = self.screens[n].m.id;
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
+        if self.shown.icon.take().is_some() {
+            self.dirty |= topic::VIEW;
+        }
         match grab {
             Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
@@ -526,6 +537,9 @@ impl App {
     }
     /// The button was released where we could not see it.
     pub fn let_go(&mut self) {
+        if self.shown.icon.take().is_some() {
+            self.dirty |= topic::VIEW;
+        }
         match std::mem::replace(&mut self.grab, Grab::None) {
             Grab::None => {}
             Grab::Press { win, slot, place, .. } => {
