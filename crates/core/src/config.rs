@@ -212,6 +212,10 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// A right click on an empty part of the bar's strip opens the bar's menu.
+    pub click_anywhere: bool,
+    /// Entries of the Start button's menu that are turned off.
+    pub start_hidden: Vec<String>,
 }
 
 impl Bar {
@@ -364,6 +368,8 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            click_anywhere: true,
+            start_hidden: vec![],
         }
     }
 }
