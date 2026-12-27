@@ -55,6 +55,8 @@ pub enum Quick {
     Tray,
     /// The small flyout behind the arrow, with the icons that are not on the bar.
     Hidden,
+    /// Only the notifications, from the bell.
+    Notes,
     Wifi,
     Bluetooth,
     Sound,
@@ -182,8 +184,6 @@ pub enum Act {
     SearchOnly,
     /// A second menu beside the open one.
     Submenu(Menu),
-    /// The bell by the clock: notifications.
-    Bell,
     /// A program started as administrator.
     RunAdmin(String),
     /// BatteryHub: a device by name, and its place from 1; place 0 asks for the menu.

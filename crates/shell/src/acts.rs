@@ -56,7 +56,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden | Quick::Notes))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -72,16 +72,6 @@ impl App {
             Act::Submenu(m) => {
                 self.shown.sub = Some(crate::overlay::Panel { what: What::Menu(m), monitor: at.monitor, from: at.from });
                 self.dirty |= topic::VIEW;
-            }
-            Act::Bell => {
-                if self.is_open(&What::Home, at.monitor) && !self.soft && self.st.tab == Tab::Notes {
-                    self.close(true)
-                } else {
-                    let from = self.st.cfg.bar.floating_panels.then_some(at.from);
-                    self.open(What::Home, Some(at.monitor), from);
-                    self.st.tab = Tab::Notes;
-                    self.dirty |= topic::VIEW;
-                }
             }
             Act::Close => self.close(true),
 

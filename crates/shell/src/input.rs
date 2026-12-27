@@ -1391,17 +1391,14 @@ impl App {
             self.st.rest = None;
             return;
         };
+        // The corner answers at once; an app waits, so that passing over it brings nothing up.
+        let wait = std::time::Duration::from_millis(if key == "desktop" { 0 } else { 600 });
+        if self.st.rest.as_ref().is_none_or(|r| r.0 != key) {
+            self.st.rest = Some((key, std::time::Instant::now(), false));
+        }
         match &mut self.st.rest {
-            Some((k, since, done)) if *k == key => {
-                if *done || since.elapsed() < std::time::Duration::from_millis(600) {
-                    return;
-                }
-                *done = true;
-            }
-            _ => {
-                self.st.rest = Some((key, std::time::Instant::now(), false));
-                return;
-            }
+            Some((_, since, done)) if !*done && since.elapsed() >= wait => *done = true,
+            _ => return,
         }
         // Only an app with a window that is not already in front: nothing is started or put away.
         if let Act::App(id) = &act {
