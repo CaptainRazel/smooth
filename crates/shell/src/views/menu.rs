@@ -13,6 +13,8 @@ struct Item {
     label: String,
     act: Act,
     bad: bool,
+    /// A file or folder whose own icon takes the glyph's place.
+    pic: Option<String>,
 }
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
@@ -63,8 +65,8 @@ pub(crate) fn start_entries() -> Vec<Entry> {
 }
 
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
-    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
-    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false, pic: None });
+    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true, pic: None });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
@@ -80,8 +82,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 // The heading: choosing it does nothing.
                 v.push(i(if pinned { g::PIN } else { g::TIMER }, head, Act::None));
                 for j in group {
-                    let glyph = if std::path::Path::new(&j.target).is_file() { '\u{E8A5}' } else { g::FOLDER };
-                    v.push(Some(Item { glyph, label: j.label.clone().into(), act: Act::Jump(id.clone(), j.target.clone()), bad: false }));
+                    let path = std::path::Path::new(&j.target);
+                    // What is gone has no icon to ask for: a folder has no extension, a file has one.
+                    let glyph = if path.extension().is_some() { '\u{E8A5}' } else { g::FOLDER };
+                    let pic = path.exists().then(|| j.target.clone());
+                    v.push(Some(Item { glyph, label: j.label.clone().into(), act: Act::Jump(id.clone(), j.target.clone()), bad: false, pic }));
                 }
                 v.push(None);
             }
@@ -126,7 +131,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
-            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
+            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, pic: None };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
@@ -251,7 +256,9 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
         let place = q.cut_left(16.0);
-        if i.glyph != NONE {
+        if let Some(path) = &i.pic {
+            ui.picture(&IconRef::File(path.clone()), place);
+        } else if i.glyph != NONE {
             ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
         }
         q.cut_left(12.0);
