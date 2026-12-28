@@ -694,6 +694,17 @@ impl State {
         let open = || self.wins.iter().find(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.exe.clone());
         pinned.or_else(open).unwrap_or_default()
     }
+    /// Every name an app may keep its jump list under: a browser's windows, shortcut and Start entry can differ.
+    pub fn jump_ids(&self, id: &str) -> Vec<String> {
+        let program = self.program_of(id);
+        let same = |p: &str| !program.is_empty() && p.eq_ignore_ascii_case(&program);
+        let mut ids = vec![id.to_owned()];
+        ids.extend(self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.aumid.clone()));
+        ids.extend(self.shortcuts.iter().filter(|s| same(&s.program)).map(|s| s.id.clone()));
+        ids.extend(self.apps.iter().filter(|a| same(&a.target)).map(|a| a.id.clone()));
+        ids.push(program.clone());
+        ids
+    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }

@@ -1805,8 +1805,7 @@ impl App {
         self.focus = None;
         self.shown.sub = None;
         if let What::Menu(Menu::App(id)) = &what {
-            let program = self.st.program_of(id);
-            self.st.jumps = os::jumps::of(id, &program);
+            self.st.jumps = os::jumps::of(&self.st.jump_ids(id));
         }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
