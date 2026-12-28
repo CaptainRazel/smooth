@@ -152,6 +152,10 @@ pub struct General {
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
+    /// Leave the name out of the greeting.
+    pub hide_name: bool,
+    /// Words of one's own instead of the greeting by the time of day.
+    pub greeting: String,
     pub size: Size,
     pub replace_taskbar: bool,
     pub win_key: bool,
@@ -260,6 +264,8 @@ pub struct WeatherCfg {
 #[serde(default)]
 pub struct SearchCfg {
     pub engine: Engine,
+    /// Offer a search in a narrow Brave window too.
+    pub side: bool,
     pub files: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
@@ -317,6 +323,8 @@ impl Default for General {
         Self {
             language: crate::i18n::AUTO.into(),
             name: String::new(),
+            hide_name: false,
+            greeting: String::new(),
             size: Size::Normal,
             replace_taskbar: true,
             win_key: true,
@@ -385,7 +393,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, side: true }
     }
 }
 impl Default for Alerts {
