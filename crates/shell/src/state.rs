@@ -183,7 +183,7 @@ pub enum Act {
     /// Start with only its search box.
     SearchOnly,
     /// A pinned or recent item, for the app with this id.
-    Jump(String, String),
+    Jump(String, String, String),
     /// A second menu beside the open one.
     Submenu(Menu),
     /// A program started as administrator.

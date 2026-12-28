@@ -26,6 +26,12 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
     }
+    if let Some(p) = key.strip_prefix("type:") {
+        return smooth_platform::jumps::type_icon(p);
+    }
+    if let Some((index, p)) = key.strip_prefix("at:").and_then(|k| k.split_once('|')) {
+        return smooth_platform::jumps::icon_at(p, index.parse().unwrap_or(0), 48);
+    }
     if key.starts_with("tray:") || key.is_empty() {
         return None;
     }

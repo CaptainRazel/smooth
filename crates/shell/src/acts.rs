@@ -378,13 +378,15 @@ impl App {
                     util::run(&program, "", true);
                 });
             }
-            Act::Jump(id, target) => {
+            Act::Jump(id, target, args) => {
                 let program = self.st.program_of(&id);
                 self.expect();
                 self.close(false);
                 util::thread("open a recent item", move || {
                     // A file opens in the app it was listed under; folders and the rest open as themselves.
-                    if std::path::Path::new(&target).is_file() && std::path::Path::new(&program).is_file() {
+                    if !args.is_empty() {
+                        util::run(&target, &args, false);
+                    } else if std::path::Path::new(&target).is_file() && std::path::Path::new(&program).is_file() && !target.eq_ignore_ascii_case(&program) {
                         util::run(&program, &format!("\"{target}\""), false);
                     } else {
                         util::open(&target);
