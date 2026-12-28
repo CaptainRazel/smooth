@@ -122,7 +122,7 @@ fn limit() -> usize {
 
 /// Pinned entries, the app's own lists, recent ones, then its tasks. `ids` are the names the app may go by,
 /// the likeliest first.
-pub fn of(ids: &[String]) -> Vec<Jump> {
+pub fn of(ids: &[String], program: &str) -> Vec<Jump> {
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
     let dir = std::path::Path::new(&dir).join(r"Microsoft\Windows\Recent");
     let names: Vec<u64> = ids.iter().flat_map(|i| [Some(i.clone()), by_folder(i)]).flatten().filter(|i| !i.is_empty()).map(|i| hash(&i)).collect();
@@ -131,7 +131,11 @@ pub fn of(ids: &[String]) -> Vec<Jump> {
         names.iter().map(|n| dir.join(folder).join(format!("{n:x}.{end}"))).filter(|f| f.is_file()).map(|f| read(&f)).find(|l| !l.is_empty()).unwrap_or_default()
     };
     let mut all = first("AutomaticDestinations", "automaticDestinations-ms", &|f| read(f, max));
-    all.extend(first("CustomDestinations", "customDestinations-ms", &custom));
+    let mut own_lists = first("CustomDestinations", "customDestinations-ms", &custom);
+    if own_lists.is_empty() {
+        own_lists = by_program(&dir.join("CustomDestinations"), program);
+    }
+    all.extend(own_lists);
     all.sort_by_key(|j| match j.section {
         Section::Pinned => 0,
         Section::Named(_) => 1,
@@ -148,6 +152,23 @@ pub fn of(ids: &[String]) -> Vec<Jump> {
         counted <= max
     });
     all
+}
+
+/// Some apps (Steam) use a name that cannot be worked out. Their entries still start their own program, so the
+/// newest list that does is theirs.
+fn by_program(folder: &std::path::Path, program: &str) -> Vec<Jump> {
+    if program.is_empty() {
+        return vec![];
+    }
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "customDestinations-ms"))
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.into_iter().take(100).map(|f| custom(&f.1)).find(|l| l.iter().any(|j| j.target.eq_ignore_ascii_case(program))).unwrap_or_default()
 }
 
 /// A shortcut as it starts, both in the stored form and right after its class id.
