@@ -1805,7 +1805,11 @@ impl App {
         self.focus = None;
         self.shown.sub = None;
         if let What::Menu(Menu::App(id)) = &what {
-            self.st.jumps = os::jumps::of(&self.st.jump_ids(id));
+            let mut program = self.st.program_of(id);
+            if program.is_empty() {
+                program = self.st.apps.iter().find(|a| a.id == *id).map(|a| a.target.clone()).unwrap_or_default();
+            }
+            self.st.jumps = os::jumps::of(&self.st.jump_ids(id), &program);
         }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
