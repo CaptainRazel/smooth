@@ -607,6 +607,11 @@ pub fn greeting(st: &State) -> String {
         18..=22 => tr("Good evening"),
         _ => tr("Good night"),
     };
+    let own = st.cfg.general.greeting.trim();
+    let hello = if own.is_empty() { hello } else { own };
+    if st.cfg.general.hide_name {
+        return hello.into();
+    }
     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
     if name.is_empty() {
         hello.into()

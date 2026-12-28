@@ -29,6 +29,21 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
+/// The first day the calendar shows.
+fn first_shown(st: &State) -> smooth_core::date::Date {
+    let from = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day };
+    from.week_start(st.cfg.general.week_starts_monday)
+}
+/// A week with a forecast is taller, for the sky and the temperature under each date.
+fn week_height(st: &State, week: usize) -> f32 {
+    let first = first_shown(st);
+    let known = st.weather.as_ref().is_some_and(|w| (0..7).any(|i| w.days.iter().any(|d| d.0 == first.add((week * 7 + i) as i64))));
+    if known {
+        76.0
+    } else {
+        40.0
+    }
+}
 fn agenda_height(st: &State) -> f32 {
     let n = st.agenda(st.day).len();
     if n == 0 {
@@ -51,7 +66,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + (0..weeks(st)).map(|w| week_height(st, w)).sum::<f32>() + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -353,7 +368,6 @@ pub fn body(ui: &mut Ui) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
@@ -369,16 +383,21 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, 14.0, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let first = first_shown(st);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
     for week in 0..weeks(st) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(week_height(st, week)).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
-            let q = r.center(36.0, 36.0);
+            let q = rect(r.cx() - 18.0, r.y + 1.0, 36.0, 36.0);
+            // The day's sky and its highest temperature.
+            if let Some(f) = st.weather.as_ref().and_then(|w| w.days.iter().find(|x| x.0 == d)) {
+                ui.center(super::bar::sky_glyph(f.3, true), rect(r.x, q.bottom(), r.w, 18.0), 13.0, 400, c.text);
+                ui.center(&format!("{:.0}\u{B0}C", f.2), rect(r.x, q.bottom() + 18.0, r.w, 16.0), 11.0, 400, c.dim);
+            }
             if on {
                 ui.p.fill(q, 12.0, c.accent);
             } else if d == today {
