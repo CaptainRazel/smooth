@@ -6,14 +6,31 @@ use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::Win32::System::Com::StructuredStorage::{IStorage, StgOpenStorage};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IPersistStream, IStream, CLSCTX_INPROC_SERVER, STGM_READ, STGM_SHARE_DENY_WRITE, STGM_SHARE_EXCLUSIVE};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{IShellLinkW, SHGetNameFromIDList, ShellLink, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY};
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::UI::Shell::{IShellLinkW, SHCreateMemStream, SHDefExtractIconW, SHGetFileInfoW, SHGetNameFromIDList, SHLoadIndirectString, ShellLink, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY};
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+use crate::image::{self, Pixels};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Jump {
+    /// Empty for a line between tasks.
     pub label: String,
     /// What opens it: a path or a shell name.
     pub target: String,
-    pub pinned: bool,
+    pub args: String,
+    pub section: Section,
+    /// For an app's own entries: the file the icon is in, and which of its icons.
+    pub icon: Option<(String, i32)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Section {
+    Pinned,
+    Recent,
+    /// A list the app names itself.
+    Named(String),
+    Tasks,
 }
 
 /// The name of an app's file is this CRC of its id.
@@ -91,27 +108,166 @@ unsafe fn jump(s: &IStorage, e: &Entry) -> Option<Jump> {
         CoTaskMemFree(Some(list as *const _));
         let title = link.cast::<IPropertyStore>().ok().and_then(|p| p.GetValue(&PKEY_Title).ok()).map(|v| v.to_string()).filter(|t| !t.is_empty());
         let (label, target) = (title.or(name)?, target?);
-        Some(Jump { label, target, pinned: e.pin >= 0 })
+        // A web address goes by its last part, as on the taskbar.
+        let label = if label.starts_with("http") { label.split('?').next().unwrap_or(&label).trim_end_matches('/').rsplit('/').next().unwrap_or(&label).to_owned() } else { label };
+        let section = if e.pin >= 0 { Section::Pinned } else { Section::Recent };
+        Some(Jump { label, target, args: String::new(), section, icon: None })
     }
 }
 
-/// Pinned ones in their order, then the recent ones, newest first. `ids` are the names the app may go by,
-/// the likeliest first: the first that has a list with something in it wins.
-pub fn of(ids: &[String]) -> Vec<Jump> {
-    let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
-    let dir = std::path::Path::new(&dir).join(r"Microsoft\Windows\Recent\AutomaticDestinations");
-    ids.iter()
-        .flat_map(|i| [Some(i.clone()), by_folder(i)])
-        .flatten()
-        .filter(|i| !i.is_empty())
-        .map(|i| dir.join(format!("{:x}.automaticDestinations-ms", hash(&i))))
-        .filter(|f| f.is_file())
-        .map(|f| read(&f))
-        .find(|list| !list.is_empty())
-        .unwrap_or_default()
+/// How many entries the taskbar itself shows: the person's setting, or what Windows 11 starts with.
+fn limit() -> usize {
+    crate::util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "JumpListItems_Maximum").map_or(13, |n| (n as usize).clamp(1, 30))
 }
 
-fn read(file: &std::path::Path) -> Vec<Jump> {
+/// Pinned entries, the app's own lists, recent ones, then its tasks. `ids` are the names the app may go by,
+/// the likeliest first.
+pub fn of(ids: &[String]) -> Vec<Jump> {
+    let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
+    let dir = std::path::Path::new(&dir).join(r"Microsoft\Windows\Recent");
+    let names: Vec<u64> = ids.iter().flat_map(|i| [Some(i.clone()), by_folder(i)]).flatten().filter(|i| !i.is_empty()).map(|i| hash(&i)).collect();
+    let max = limit();
+    let first = |folder: &str, end: &str, read: &dyn Fn(&std::path::Path) -> Vec<Jump>| {
+        names.iter().map(|n| dir.join(folder).join(format!("{n:x}.{end}"))).filter(|f| f.is_file()).map(|f| read(&f)).find(|l| !l.is_empty()).unwrap_or_default()
+    };
+    let mut all = first("AutomaticDestinations", "automaticDestinations-ms", &|f| read(f, max));
+    all.extend(first("CustomDestinations", "customDestinations-ms", &custom));
+    all.sort_by_key(|j| match j.section {
+        Section::Pinned => 0,
+        Section::Named(_) => 1,
+        Section::Recent => 2,
+        Section::Tasks => 3,
+    });
+    // Tasks do not count towards the limit.
+    let mut counted = 0;
+    all.retain(|j| {
+        if j.section == Section::Tasks {
+            return true;
+        }
+        counted += 1;
+        counted <= max
+    });
+    all
+}
+
+/// A shortcut as it starts, both in the stored form and right after its class id.
+const LINK: [u8; 20] = [0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46, 0x4C, 0, 0, 0];
+
+/// The heading that stands right before the entry at `at`, if one does.
+fn heading(b: &[u8], at: usize) -> Option<Section> {
+    let word = |p: usize| number(b, p).map(u32::from_le_bytes);
+    for n in 1..=200usize {
+        let Some(start) = at.checked_sub(10 + 2 * n) else { break };
+        if word(start) == Some(0) && number(b, start + 4).map(u16::from_le_bytes) == Some(n as u16) {
+            let name: Vec<u16> = b[start + 6..start + 6 + 2 * n].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            if !name.contains(&0) {
+                return Some(Section::Named(indirect(&String::from_utf16_lossy(&name))));
+            }
+        }
+    }
+    let tasks = at.checked_sub(8).and_then(word) == Some(2) && at.checked_sub(4).and_then(word).is_some_and(|n| (1..200).contains(&n));
+    tasks.then_some(Section::Tasks)
+}
+
+/// Some names are only a pointer to a text inside a program.
+fn indirect(s: &str) -> String {
+    if !s.starts_with('@') {
+        return s.to_owned();
+    }
+    let mut out = [0u16; 512];
+    unsafe {
+        if SHLoadIndirectString(&HSTRING::from(s), &mut out, None).is_err() {
+            return String::new();
+        }
+    }
+    wide(&out)
+}
+
+fn wide(b: &[u16]) -> String {
+    String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())])
+}
+
+/// The lists an app writes itself: its own headings and its tasks.
+fn custom(file: &std::path::Path) -> Vec<Jump> {
+    let Ok(b) = std::fs::read(file) else { return vec![] };
+    if b.len() > 1 << 22 {
+        return vec![];
+    }
+    let mut section = None;
+    let mut out = vec![];
+    for at in 0..b.len().saturating_sub(LINK.len()) {
+        if b[at..at + LINK.len()] != LINK {
+            continue;
+        }
+        if let Some(found) = heading(&b, at) {
+            section = Some(found);
+        }
+        let Some(section) = section.clone() else { continue };
+        if let Some(j) = unsafe { own(&b[at + 16..], section) } {
+            out.push(j);
+        }
+    }
+    out
+}
+
+unsafe fn own(data: &[u8], section: Section) -> Option<Jump> {
+    unsafe {
+        let data = SHCreateMemStream(Some(data))?;
+        let file: IPersistStream = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        file.Load(&data).ok()?;
+        let link: IShellLinkW = file.cast().ok()?;
+        let title = link.cast::<IPropertyStore>().ok().and_then(|p| p.GetValue(&PKEY_Title).ok()).map(|v| v.to_string()).unwrap_or_default();
+        let (mut path, mut args, mut icon, mut index) = ([0u16; 1024], [0u16; 2048], [0u16; 1024], 0);
+        let _ = link.GetPath(&mut path, std::ptr::null_mut(), 0);
+        let _ = link.GetArguments(&mut args);
+        let _ = link.GetIconLocation(&mut icon, &mut index);
+        let mut target = wide(&path);
+        let mut label = indirect(&title);
+        if target.is_empty() {
+            if let Ok(list) = link.GetIDList() {
+                target = SHGetNameFromIDList(list, SIGDN_DESKTOPABSOLUTEPARSING).ok().map(|p| take(p)).unwrap_or_default();
+                if label.is_empty() {
+                    label = SHGetNameFromIDList(list, SIGDN_NORMALDISPLAY).ok().map(|p| take(p)).unwrap_or_default();
+                }
+                CoTaskMemFree(Some(list as *const _));
+            }
+        }
+        // A line has no name; anything else without one cannot be shown.
+        if label.is_empty() && section != Section::Tasks {
+            return None;
+        }
+        let icon = Some(wide(&icon)).filter(|p| !p.is_empty()).map(|p| (p, index));
+        let icon = icon.or_else(|| (!target.is_empty()).then(|| (target.clone(), 0)));
+        Some(Jump { label, target, args: wide(&args), section, icon })
+    }
+}
+
+/// The icon Windows gives a kind of file, whether or not the file is still there.
+pub fn type_icon(path: &str) -> Option<Pixels> {
+    unsafe {
+        let mut info = SHFILEINFOW::default();
+        let got = SHGetFileInfoW(&HSTRING::from(path), FILE_ATTRIBUTE_NORMAL, Some(&mut info), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+        if got == 0 || info.hIcon.is_invalid() {
+            return None;
+        }
+        let p = image::from_hicon(info.hIcon);
+        let _ = DestroyIcon(info.hIcon);
+        p
+    }
+}
+
+/// One of the icons inside a program or icon file.
+pub fn icon_at(path: &str, index: i32, px: i32) -> Option<Pixels> {
+    unsafe {
+        let mut h = HICON::default();
+        SHDefExtractIconW(&HSTRING::from(path), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
+        let p = image::from_hicon(h);
+        let _ = DestroyIcon(h);
+        p
+    }
+}
+
+fn read(file: &std::path::Path, max: usize) -> Vec<Jump> {
     unsafe {
         let path = HSTRING::from(file.as_os_str());
         let Ok(storage) = StgOpenStorage(PCWSTR(path.as_ptr()), None, STGM_READ | STGM_SHARE_DENY_WRITE, None, 0) else { return vec![] };
@@ -132,7 +288,7 @@ fn read(file: &std::path::Path) -> Vec<Jump> {
             .filter(|e| {
                 let n = if e.pin >= 0 { &mut pinned } else { &mut recent };
                 *n += 1;
-                *n <= 8
+                *n <= max
             })
             .filter_map(|e| jump(&storage, e))
             .collect()
