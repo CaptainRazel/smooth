@@ -95,14 +95,23 @@ unsafe fn jump(s: &IStorage, e: &Entry) -> Option<Jump> {
     }
 }
 
-/// Pinned ones in their order, then the recent ones, newest first. `program` is the app's file, if known.
-pub fn of(id: &str, program: &str) -> Vec<Jump> {
+/// Pinned ones in their order, then the recent ones, newest first. `ids` are the names the app may go by,
+/// the likeliest first: the first that has a list with something in it wins.
+pub fn of(ids: &[String]) -> Vec<Jump> {
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
     let dir = std::path::Path::new(&dir).join(r"Microsoft\Windows\Recent\AutomaticDestinations");
-    let ids = [Some(id.to_owned()), by_folder(id), Some(program.to_owned()), by_folder(program)];
-    let Some(file) = ids.into_iter().flatten().filter(|i| !i.is_empty()).map(|i| dir.join(format!("{:x}.automaticDestinations-ms", hash(&i)))).find(|f| f.is_file()) else {
-        return vec![];
-    };
+    ids.iter()
+        .flat_map(|i| [Some(i.clone()), by_folder(i)])
+        .flatten()
+        .filter(|i| !i.is_empty())
+        .map(|i| dir.join(format!("{:x}.automaticDestinations-ms", hash(&i))))
+        .filter(|f| f.is_file())
+        .map(|f| read(&f))
+        .find(|list| !list.is_empty())
+        .unwrap_or_default()
+}
+
+fn read(file: &std::path::Path) -> Vec<Jump> {
     unsafe {
         let path = HSTRING::from(file.as_os_str());
         let Ok(storage) = StgOpenStorage(PCWSTR(path.as_ptr()), None, STGM_READ | STGM_SHARE_DENY_WRITE, None, 0) else { return vec![] };
