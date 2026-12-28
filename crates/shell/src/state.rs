@@ -110,6 +110,7 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    Greeting,
     Todo,
     Agenda,
     Timer,
@@ -182,6 +183,8 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
+    /// A web search in a narrow window on the right.
+    SideSearch(String),
     /// A pinned or recent item, for the app with this id.
     Jump(String, String, String),
     /// A second menu beside the open one.
