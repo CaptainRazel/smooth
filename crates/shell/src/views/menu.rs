@@ -74,23 +74,44 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
-            for (pinned, head) in [(true, tr("Pinned")), (false, tr("Recent"))] {
-                let group: Vec<_> = st.jumps.iter().filter(|j| j.pinned == pinned).collect();
-                if group.is_empty() {
+            use smooth_platform::jumps::Section;
+            let mut at: Option<&Section> = None;
+            for j in &st.jumps {
+                if at != Some(&j.section) {
+                    if at.is_some() {
+                        v.push(None);
+                    }
+                    at = Some(&j.section);
+                    let (glyph, head) = match &j.section {
+                        Section::Pinned => (g::PIN, tr("Pinned").to_string()),
+                        Section::Recent => (g::TIMER, tr("Recent").to_string()),
+                        Section::Named(n) => (g::TIMER, n.clone()),
+                        Section::Tasks => (g::APPS, tr("Tasks").to_string()),
+                    };
+                    // The heading: choosing it does nothing.
+                    v.push(i(glyph, &head, Act::None));
+                }
+                if j.label.is_empty() {
+                    v.push(None);
                     continue;
                 }
-                // The heading: choosing it does nothing.
-                v.push(i(if pinned { g::PIN } else { g::TIMER }, head, Act::None));
-                for j in group {
-                    let path = std::path::Path::new(&j.target);
-                    // What is gone has no icon to ask for: a folder has no extension, a file has one.
-                    let glyph = if path.extension().is_some() { '\u{E8A5}' } else { g::FOLDER };
-                    let pic = path.exists().then(|| j.target.clone());
-                    v.push(Some(Item { glyph, label: j.label.clone().into(), act: Act::Jump(id.clone(), j.target.clone()), bad: false, pic }));
-                }
+                let path = std::path::Path::new(&j.target);
+                let file = path.extension().is_some();
+                // A file has the icon of its kind, even after it has gone; a folder has its own.
+                let pic = match &j.icon {
+                    Some((from, index)) => Some(format!("at:{index}|{from}")),
+                    None if path.is_dir() => Some(j.target.clone()),
+                    None => file.then(|| format!("type:{}", j.target)),
+                };
+                let glyph = if file { '\u{E8A5}' } else { g::FOLDER };
+                v.push(Some(Item { glyph, label: j.label.clone(), act: Act::Jump(id.clone(), j.target.clone(), j.args.clone()), bad: false, pic }));
+            }
+            if at.is_some() {
                 v.push(None);
             }
-            if open && !game {
+            // An app with tasks of its own brings its own way to a new window.
+            let tasks = st.jumps.iter().any(|j| j.section == Section::Tasks);
+            if open && !game && !tasks {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
