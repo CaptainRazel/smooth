@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod apps;
 pub mod jumps;
+pub mod side;
 pub mod audio;
 pub mod clipboard;
 pub mod files;
