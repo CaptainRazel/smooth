@@ -1804,6 +1804,10 @@ impl App {
         self.cancel(Tick::Tip);
         self.focus = None;
         self.shown.sub = None;
+        if let What::Menu(Menu::App(id)) = &what {
+            let program = self.st.program_of(id);
+            self.st.jumps = os::jumps::of(id, &program);
+        }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {

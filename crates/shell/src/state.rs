@@ -182,6 +182,8 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
+    /// A pinned or recent item, for the app with this id.
+    Jump(String, String),
     /// A second menu beside the open one.
     Submenu(Menu),
     /// A program started as administrator.
@@ -395,6 +397,8 @@ pub struct State {
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub search_only: bool,
+    /// The pinned and recent items of the app whose menu is open.
+    pub jumps: Vec<os::jumps::Jump>,
     /// The pointer is on the button for the desktop.
     pub desktop_hover: bool,
     /// Where a dragged file is resting, since when, and whether that has been acted on.
@@ -492,6 +496,7 @@ impl State {
             net: Default::default(),
             battery: None,
             search_only: false,
+            jumps: Vec::new(),
             desktop_hover: false,
             rest: None,
             wireless: Vec::new(),
@@ -682,6 +687,12 @@ impl State {
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
+    }
+    /// The program behind an app, from its pin or an open window.
+    pub fn program_of(&self, id: &str) -> String {
+        let pinned = self.shortcuts.iter().find(|s| s.id == id && !s.program.is_empty()).map(|s| s.program.clone());
+        let open = || self.wins.iter().find(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.exe.clone());
+        pinned.or_else(open).unwrap_or_default()
     }
     pub fn unread(&self) -> usize {
         self.notes.len()
