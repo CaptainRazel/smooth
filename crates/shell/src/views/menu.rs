@@ -96,7 +96,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     continue;
                 }
                 let path = std::path::Path::new(&j.target);
-                let file = path.extension().is_some();
+                let file = path.extension().is_some() || j.target.starts_with("http");
                 // A file has the icon of its kind, even after it has gone; a folder has its own.
                 let pic = match &j.icon {
                     Some((from, index)) => Some(format!("at:{index}|{from}")),
