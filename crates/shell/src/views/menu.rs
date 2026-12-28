@@ -72,6 +72,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
+            for (pinned, head) in [(true, tr("Pinned")), (false, tr("Recent"))] {
+                let group: Vec<_> = st.jumps.iter().filter(|j| j.pinned == pinned).collect();
+                if group.is_empty() {
+                    continue;
+                }
+                // The heading: choosing it does nothing.
+                v.push(i(if pinned { g::PIN } else { g::TIMER }, head, Act::None));
+                for j in group {
+                    let glyph = if std::path::Path::new(&j.target).is_file() { '\u{E8A5}' } else { g::FOLDER };
+                    v.push(Some(Item { glyph, label: j.label.clone().into(), act: Act::Jump(id.clone(), j.target.clone()), bad: false }));
+                }
+                v.push(None);
+            }
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
