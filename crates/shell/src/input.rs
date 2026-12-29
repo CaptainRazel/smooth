@@ -624,6 +624,12 @@ impl App {
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {
+            Slide::Player(app) => {
+                if let Some((_, now)) = audio::turn_app(app, 0.0) {
+                    self.st.player_volume = audio::turn_app(app, v - now).map(|a| a.1).or(Some(v));
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Slide::Volume => {
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
@@ -804,6 +810,7 @@ impl App {
         self.turned -= steps * 60;
         let Some((name, volume)) = audio::turn_app(app, steps as f32 * 0.02) else { return false };
         if steps != 0 {
+            self.st.player_volume = Some(volume);
             self.st.volume_of = Some((name, volume));
             self.volume_shown();
         }

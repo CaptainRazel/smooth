@@ -549,6 +549,7 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
+                self.count_play();
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
@@ -1715,6 +1716,24 @@ impl App {
             }
         }
     }
+    /// A minute more for every game that is running.
+    fn count_play(&mut self) {
+        if !self.st.cfg.bar.playtime {
+            return;
+        }
+        let programs: Vec<&str> = self.st.wins.iter().map(|w| w.exe.as_str()).collect();
+        let mut more = false;
+        for (_, path) in crate::views::hub::games(&self.st.cfg.bar.games, &[]) {
+            if crate::play::running(&path, &programs) {
+                *self.st.played.entry(path).or_default() += 1;
+                more = true;
+            }
+        }
+        if more {
+            crate::play::save(&self.st.played);
+            self.dirty |= topic::VIEW;
+        }
+    }
     /// The music bubble grows into its player under a resting pointer.
     fn open_bubble(&mut self) {
         if !self.st.pill_hover || self.st.track.is_none() || !matches!(self.st.pill(), Pill::Media) || self.shown.panel.is_some() || self.shown.menu.is_some() {
@@ -1725,6 +1744,7 @@ impl App {
             Some((s.m.id, surface.rect))
         });
         let Some((monitor, from)) = found else { return };
+        self.st.player_volume = self.st.track.as_ref().and_then(|t| smooth_platform::audio::turn_app(&t.app, 0.0)).map(|v| v.1);
         self.open_soft(What::Quick(Quick::Player), monitor, from);
         self.dirty |= topic::VIEW;
     }
@@ -1744,7 +1764,7 @@ impl App {
             What::Quick(Quick::Hub) => {
                 self.st.hub_edit = false;
                 self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
-                self.st.removing = false;
+                
                 self.st.shots = crate::views::hub::screenshots();
                 self.st.downloads = crate::views::hub::downloads();
             }

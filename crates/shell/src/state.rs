@@ -74,6 +74,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// What a right click on a game offers.
+    Game(String),
     Bar,
     Power,
     /// What a right click on the Start button offers.
@@ -147,6 +149,7 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    Player(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,7 +202,6 @@ pub enum Act {
     /// Results for these words, inside the panel.
     WebSearch(String),
     GameAdd,
-    GameRemoving,
     /// Notches of the wheel, for the player's own volume.
     PlayerVolume(i32),
     GameRemove(String),
@@ -426,8 +428,10 @@ pub struct State {
     pub desktop_hover: bool,
     pub pill_hover: bool,
     pub hub_edit: bool,
-    /// Choosing a game takes it off.
-    pub removing: bool,
+    /// Minutes each game has been seen running.
+    pub played: std::collections::HashMap<String, u32>,
+    /// The volume of the app the player belongs to, if it has sound.
+    pub player_volume: Option<f32>,
     /// The app whose volume the pill is showing, and that volume.
     pub volume_of: Option<(String, f32)>,
     /// The words last looked up, and what came back: nothing yet, the results, or why not.
@@ -535,7 +539,8 @@ impl State {
             desktop_hover: false,
             pill_hover: false,
             hub_edit: false,
-            removing: false,
+            played: crate::play::load(),
+            player_volume: None,
             volume_of: None,
             web: None,
             shots: Vec::new(),

@@ -417,10 +417,6 @@ impl App {
                     self.app_volume(&app, steps * 60);
                 }
             }
-            Act::GameRemoving => {
-                self.st.removing ^= true;
-                self.dirty |= topic::VIEW;
-            }
             Act::GameRemove(path) => {
                 // Only Smooth's own copy of a shortcut is deleted, never the game or an original.
                 let file = std::path::PathBuf::from(&path);
