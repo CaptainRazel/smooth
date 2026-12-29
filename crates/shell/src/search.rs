@@ -160,6 +160,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let e = st.cfg.search.engine;
     v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    if !st.cfg.search.tavily_key.is_empty() {
+        v.push(hit(q, tr("Show results here"), IconRef::Glyph(g::SEARCH), tr("Web"), Act::WebSearch(q.to_string()), 39));
+    }
     sort(&mut v);
     v
 }

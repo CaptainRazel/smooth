@@ -393,6 +393,16 @@ impl App {
                     }
                 });
             }
+            Act::WebSearch(words) => {
+                let key = self.st.cfg.search.tavily_key.clone();
+                // Asking again for what is on show would cost another search.
+                let have = self.st.web.as_ref().is_some_and(|w| w.0 == words && !matches!(w.1, Some(Err(_))));
+                if !key.is_empty() && !have {
+                    self.st.web = Some((words.clone(), None));
+                    jobs::web_search(&self.link, key, words);
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Act::HubEdit => {
                 self.st.hub_edit ^= true;
                 self.dirty |= topic::VIEW;
@@ -670,7 +680,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Greeting | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Greeting | Field::Tavily | Field::Font | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -680,6 +690,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Greeting => self.set(|c| c.general.greeting = t),
+            Field::Tavily => self.set(|c| c.search.tavily_key = t.trim().to_string()),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

@@ -1168,6 +1168,12 @@ impl App {
                 st.wireless = v;
                 self.dirty |= topic::POWER;
             }
+            Msg::Web(words, found) => {
+                if st.web.as_ref().is_some_and(|w| w.0 == words) {
+                    st.web = Some((words, Some(found)));
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1703,6 +1709,8 @@ impl App {
             What::Quick(Quick::Hub) => {
                 self.st.hub_edit = false;
                 self.st.games = crate::views::hub::games();
+                self.st.shots = crate::views::hub::screenshots();
+                self.st.downloads = crate::views::hub::downloads();
             }
             What::Start => {
                 self.st.search_only = false;
@@ -1746,7 +1754,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Greeting, &c.general.greeting), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Greeting, &c.general.greeting), (Field::Tavily, &c.search.tavily_key), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();

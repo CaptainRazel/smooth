@@ -109,8 +109,16 @@ pub enum Tab {
     Notes,
 }
 
+#[derive(Clone, Debug)]
+pub struct WebHit {
+    pub title: String,
+    pub url: String,
+    pub text: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    Tavily,
     Search,
     Greeting,
     Todo,
@@ -186,6 +194,8 @@ pub enum Act {
     /// Start with only its search box.
     SearchOnly,
     HubEdit,
+    /// Results for these words, inside the panel.
+    WebSearch(String),
     GamesFolder,
     /// A shortcut from the games folder.
     Play(String),
@@ -410,6 +420,11 @@ pub struct State {
     pub desktop_hover: bool,
     pub pill_hover: bool,
     pub hub_edit: bool,
+    /// The words last looked up, and what came back: nothing yet, the results, or why not.
+    pub web: Option<(String, Option<Result<Vec<WebHit>, String>>)>,
+    /// Newest screenshots and downloads, read when the middle bubble opens.
+    pub shots: Vec<String>,
+    pub downloads: Vec<String>,
     pub games: Vec<(String, String)>,
     /// Where a dragged file is resting, since when, and whether that has been acted on.
     pub rest: Option<(String, std::time::Instant, bool)>,
@@ -510,6 +525,9 @@ impl State {
             desktop_hover: false,
             pill_hover: false,
             hub_edit: false,
+            web: None,
+            shots: Vec::new(),
+            downloads: Vec::new(),
             games: Vec::new(),
             rest: None,
             wireless: Vec::new(),

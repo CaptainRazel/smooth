@@ -67,6 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    Web(String, Result<Vec<crate::state::WebHit>, String>),
     Wireless(Vec<(String, u8, bool, String)>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -580,4 +581,21 @@ pub fn battery_hub(place: usize) {
         // The message BatteryHub's own taskbar strip sends on a click.
         let _ = PostMessageW(Some(window), WM_APP + 3, WPARAM(place), LPARAM(0));
     }
+}
+
+/// Asks Tavily; one search for one press, as each counts against the person's allowance.
+pub fn web_search(link: &Link, key: String, words: String) {
+    let link = link.clone();
+    std::thread::spawn(move || {
+        let body = serde_json::json!({ "query": words, "max_results": 5 }).to_string();
+        let found = match smooth_platform::web::post_json("api.tavily.com", "/search", &key, &body) {
+            Err(e) => Err(e.message()),
+            Ok(text) => {
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().replace('\n', " ");
+                Ok(v["results"].as_array().into_iter().flatten().map(|r| crate::state::WebHit { title: s(&r["title"]), url: s(&r["url"]), text: s(&r["content"]).chars().take(200).collect() }).filter(|h| h.url.starts_with("http")).collect())
+            }
+        };
+        link.send(Msg::Web(words, found));
+    });
 }
