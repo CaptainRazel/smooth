@@ -218,6 +218,10 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// A right click on an empty part of the bar's strip opens the bar's menu.
     pub click_anywhere: bool,
+    /// The middle bubble is not there while it has nothing to tell.
+    pub pill_hidden: bool,
+    /// The blocks of what the middle bubble opens, in their order.
+    pub hub: Vec<String>,
     /// Entries of the Start button's menu that are turned off.
     pub start_hidden: Vec<String>,
 }
@@ -377,6 +381,8 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             click_anywhere: true,
+            pill_hidden: false,
+            hub: vec!["games".into(), "media".into(), "devices".into(), "folders".into()],
             start_hidden: vec![],
         }
     }
@@ -393,7 +399,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, side: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, side: false }
     }
 }
 impl Default for Alerts {
