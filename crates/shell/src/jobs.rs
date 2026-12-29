@@ -67,6 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    Game(String),
     Web(String, Result<Vec<crate::state::WebHit>, String>),
     Wireless(Vec<(String, u8, bool, String)>),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -587,15 +588,30 @@ pub fn battery_hub(place: usize) {
 pub fn web_search(link: &Link, key: String, words: String) {
     let link = link.clone();
     std::thread::spawn(move || {
-        let body = serde_json::json!({ "query": words, "max_results": 5 }).to_string();
+        let body = serde_json::json!({ "query": words, "max_results": 5, "include_answer": "basic" }).to_string();
         let found = match smooth_platform::web::post_json("api.tavily.com", "/search", &key, &body) {
             Err(e) => Err(e.message()),
             Ok(text) => {
                 let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
                 let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().replace('\n', " ");
-                Ok(v["results"].as_array().into_iter().flatten().map(|r| crate::state::WebHit { title: s(&r["title"]), url: s(&r["url"]), text: s(&r["content"]).chars().take(200).collect() }).filter(|h| h.url.starts_with("http")).collect())
+                let mut list = vec![];
+                // The written answer goes first; it is the one without an address.
+                let answer = s(&v["answer"]);
+                if !answer.is_empty() {
+                    list.insert(0, crate::state::WebHit { title: String::new(), url: String::new(), text: answer.chars().take(900).collect() });
+                }
+                Ok(list)
             }
         };
         link.send(Msg::Web(words, found));
+    });
+}
+
+pub fn choose_game(link: &Link) {
+    let link = link.clone();
+    std::thread::spawn(move || {
+        if let Some(p) = crate::pick::game() {
+            link.send(Msg::Game(p));
+        }
     });
 }

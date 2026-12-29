@@ -407,12 +407,25 @@ impl App {
                 self.st.hub_edit ^= true;
                 self.dirty |= topic::VIEW;
             }
-            Act::GamesFolder => {
-                let folder = crate::views::hub::games_folder();
+            Act::GameAdd => {
                 self.expect();
                 self.close(false);
-                let _ = std::fs::create_dir_all(&folder);
-                util::open(&folder.to_string_lossy());
+                jobs::choose_game(&self.link);
+            }
+            Act::GameRemoving => {
+                self.st.removing ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::GameRemove(path) => {
+                // Only Smooth's own copy of a shortcut is deleted, never the game or an original.
+                let file = std::path::PathBuf::from(&path);
+                if file.parent() == Some(crate::views::hub::games_folder().as_path()) {
+                    let _ = std::fs::remove_file(&file);
+                } else {
+                    self.set(move |c| c.bar.games.retain(|g| *g != path));
+                }
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.dirty |= topic::VIEW;
             }
             Act::Play(path) => {
                 self.expect();

@@ -263,6 +263,10 @@ impl App {
         let on_bubble = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::Pill), _)));
         if self.st.pill_hover != on_bubble {
             self.st.pill_hover = on_bubble;
+            self.cancel(Tick::PillOpen);
+            if on_bubble && self.st.cfg.bar.hover_open > 0 {
+                self.after(Tick::PillOpen, u64::from(self.st.cfg.bar.hover_open) * 1000);
+            }
             self.dirty |= crate::views::topic::PILL;
         }
         let over = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::ShowDesktop), _)));
@@ -492,12 +496,18 @@ impl App {
             self.dirty |= topic::VIEW;
         }
         match grab {
-            Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
+            Grab::Press { win, slot, place, label, button: b, x: pressed_x, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 let Some(place) = place else { return };
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+                // A sideways pull on the middle bubble goes to the other player, as on a phone's now bar.
+                let pulled = x - pressed_x;
+                if button == Button::Left && matches!(slot, Slot::Bar(Island::Pill)) && pulled.abs() > 40.0 && self.st.track.as_ref().is_some_and(|t| t.sources > 1) {
+                    let _ = self.to.media.send(if pulled < 0.0 { smooth_platform::media::Cmd::Other } else { smooth_platform::media::Cmd::Back });
+                    return;
+                }
                 // A tray icon let go somewhere else was dragged, not clicked.
                 if let Some(key) = spot.drag.as_deref().and_then(|d| d.strip_prefix("tray:")) {
                     if button == Button::Left && hit != Some((slot, Some(place))) {
@@ -737,6 +747,20 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        // Over the player in the middle, or a playing app's icon, only that app gets louder or quieter.
+        let app = match self.screens[n].surface(slot).map(|s| &s.what) {
+            Some(What::Island(Island::Pill)) if matches!(self.st.pill(), Pill::Media) => self.st.track.as_ref().map(|t| t.app.clone()),
+            Some(What::Island(Island::Apps)) => self.screens[n].hit(&self.st, x, y).and_then(|(_, p)| match self.screens[n].spot(slot, p?)?.0.act.clone() {
+                Act::App(id) => Some(id),
+                _ => None,
+            }),
+            _ => None,
+        };
+        if let Some(app) = app {
+            if self.app_volume(&app, delta) {
+                return;
+            }
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -756,8 +780,30 @@ impl App {
         self.point(n, Some((x, y)));
         self.point_clip();
     }
+    /// Turns the sound of the app with this id, if it has any. Says whether it had.
+    fn app_volume(&mut self, app: &str, delta: i32) -> bool {
+        let app = app.to_lowercase();
+        let Some(s) = self.st.sound.sessions.iter_mut().find(|s| {
+            let name = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            !name.is_empty() && app.contains(&name)
+        }) else {
+            return false;
+        };
+        self.turned += delta;
+        let steps = self.turned / 60;
+        if steps != 0 {
+            self.turned -= steps * 60;
+            s.volume = (s.volume + steps as f32 * 0.02).clamp(0.0, 1.0);
+            let name = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.st.volume_of = Some((name, s.volume));
+            let _ = self.to.audio.send(audio::Cmd::Session(s.exe.clone(), s.volume));
+            self.volume_shown();
+        }
+        true
+    }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
+        self.st.volume_of = None;
         let _ = self.to.audio.send(audio::Cmd::Step(steps));
         self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
         if steps > 0 {

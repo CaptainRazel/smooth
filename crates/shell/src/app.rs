@@ -48,6 +48,8 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    /// The pointer has rested on the middle bubble.
+    PillOpen,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -613,6 +615,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::PillOpen => self.open_bubble(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1174,6 +1177,23 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Msg::Game(path) => {
+                let from = std::path::Path::new(&path);
+                if from.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+                    self.set(move |c| {
+                        if !c.bar.games.contains(&path) {
+                            c.bar.games.push(path.clone());
+                        }
+                    });
+                } else if let Some(name) = from.file_name() {
+                    // A copy of its own, so that the one on the desktop can go.
+                    let folder = crate::views::hub::games_folder();
+                    let _ = std::fs::create_dir_all(&folder);
+                    let _ = std::fs::copy(from, folder.join(name));
+                }
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.dirty |= topic::VIEW;
+            }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1693,6 +1713,24 @@ impl App {
             }
         }
     }
+    /// The middle bubble's panel, opening by itself under a resting pointer.
+    fn open_bubble(&mut self) {
+        if !self.st.pill_hover || self.shown.panel.is_some() || self.shown.menu.is_some() {
+            return;
+        }
+        let found = self.screens.iter().find_map(|s| {
+            let surface = s.surface(Slot::Bar(Island::Pill))?;
+            Some((s.m.id, surface.rect))
+        });
+        let Some((monitor, from)) = found else { return };
+        self.st.hub_edit = false;
+        self.st.removing = false;
+        self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+        self.st.shots = crate::views::hub::screenshots();
+        self.st.downloads = crate::views::hub::downloads();
+        self.open_soft(What::Quick(Quick::Hub), monitor, from);
+        self.dirty |= topic::VIEW;
+    }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.shown.panel = Some(Panel { what, monitor, from });
@@ -1708,7 +1746,8 @@ impl App {
         match w {
             What::Quick(Quick::Hub) => {
                 self.st.hub_edit = false;
-                self.st.games = crate::views::hub::games();
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.st.removing = false;
                 self.st.shots = crate::views::hub::screenshots();
                 self.st.downloads = crate::views::hub::downloads();
             }

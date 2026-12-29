@@ -196,7 +196,9 @@ pub enum Act {
     HubEdit,
     /// Results for these words, inside the panel.
     WebSearch(String),
-    GamesFolder,
+    GameAdd,
+    GameRemoving,
+    GameRemove(String),
     /// A shortcut from the games folder.
     Play(String),
     /// A pinned or recent item, for the app with this id.
@@ -420,6 +422,10 @@ pub struct State {
     pub desktop_hover: bool,
     pub pill_hover: bool,
     pub hub_edit: bool,
+    /// Choosing a game takes it off.
+    pub removing: bool,
+    /// The app whose volume the pill is showing, and that volume.
+    pub volume_of: Option<(String, f32)>,
     /// The words last looked up, and what came back: nothing yet, the results, or why not.
     pub web: Option<(String, Option<Result<Vec<WebHit>, String>>)>,
     /// Newest screenshots and downloads, read when the middle bubble opens.
@@ -525,6 +531,8 @@ impl State {
             desktop_hover: false,
             pill_hover: false,
             hub_edit: false,
+            removing: false,
+            volume_of: None,
             web: None,
             shots: Vec::new(),
             downloads: Vec::new(),
