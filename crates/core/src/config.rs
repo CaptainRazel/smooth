@@ -270,6 +270,8 @@ pub struct SearchCfg {
     pub engine: Engine,
     /// Offer a search in a narrow Brave window too.
     pub side: bool,
+    /// The person's own key for results inside the panel; without one nothing is offered.
+    pub tavily_key: String,
     pub files: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
@@ -399,7 +401,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, side: false }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, side: false, tavily_key: String::new() }
     }
 }
 impl Default for Alerts {
