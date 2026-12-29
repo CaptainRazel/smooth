@@ -11,7 +11,7 @@ const W: f32 = 400.0;
 const PAD: f32 = 16.0;
 const HEAD: f32 = 36.0;
 const GAP: f32 = 10.0;
-const GAME: f32 = 78.0;
+const GAME: f32 = 86.0;
 const COLS: usize = 4;
 const SHOT: f32 = 76.0;
 
@@ -69,7 +69,7 @@ pub fn games_folder() -> std::path::PathBuf {
 }
 
 /// The shortcuts in the games folder: name and path.
-pub fn games(programs: &[String]) -> Vec<(String, String)> {
+pub fn games(programs: &[String], order: &[String]) -> Vec<(String, String)> {
     let mut all: Vec<_> = std::fs::read_dir(games_folder())
         .into_iter()
         .flatten()
@@ -80,7 +80,8 @@ pub fn games(programs: &[String]) -> Vec<(String, String)> {
         .filter_map(|p| Some((p.file_stem()?.to_string_lossy().into_owned(), p.to_string_lossy().into_owned())))
         .take(24)
         .collect();
-    all.sort_by_key(|g| g.0.to_lowercase());
+    // As they were put, and the ones never moved after those by name.
+    all.sort_by_key(|g| (order.iter().position(|p| *p == g.1).unwrap_or(usize::MAX), g.0.to_lowercase()));
     all
 }
 
@@ -227,9 +228,9 @@ pub fn draw(ui: &mut Ui) {
                 for (row, chunk) in st.games.chunks(COLS).enumerate() {
                     for (cell, (title, path)) in rect(r.x, r.y + row as f32 * GAME, r.w, GAME).columns(COLS, 6.0).into_iter().zip(chunk) {
                         let act = if st.removing { Act::GameRemove(path.clone()) } else { Act::Play(path.clone()) };
-                        ui.spot(cell, title, 10.0, act);
-                        ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - 20.0, cell.y + 6.0, 40.0, 40.0));
-                        ui.center(title, rect(cell.x + 2.0, cell.y + 50.0, cell.w - 4.0, 20.0), 11.0, 400, c.text);
+                        ui.spot(cell, title, 10.0, act).drag = Some(format!("game:{path}"));
+                        ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - 24.0, cell.y + 4.0, 48.0, 48.0));
+                        ui.center(title, rect(cell.x + 2.0, cell.y + 58.0, cell.w - 4.0, 20.0), 11.0, 400, c.text);
                         if st.removing {
                             ui.p.icon(g::CLOSE, rect(cell.right() - 20.0, cell.y, 18.0, 18.0), 11.0, c.accent);
                         }

@@ -82,10 +82,44 @@ fn note_cards(ui: &mut Ui) {
 
 /// The picture of a dragged icon.
 pub(super) fn ghost(ui: &mut Ui, key: &str) {
+    if let Some(path) = key.strip_prefix("game:") {
+        let a = ui.p.area();
+        return ui.picture(&IconRef::File(path.to_string()), a.center(32.0, 32.0));
+    }
     if let Some(i) = ui.st.tray.iter().position(|t| t.pin_key == key) {
         let a = ui.p.area();
         ui.picture(&IconRef::File(format!("tray:{i}")), a.center(20.0, 20.0));
     }
+}
+
+/// The player alone, with what the small bubble has no room for.
+fn player(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(12.0, 12.0);
+    let Some(t) = &st.track else { return };
+    super::home::media(ui, a.cut_top(116.0));
+    a.cut_top(8.0);
+    let mut row = a.cut_top(34.0);
+    use smooth_platform::media::Cmd;
+    if let Some(on) = t.shuffle {
+        ui.button(row.cut_left(88.0).inset(0.0, 1.0), None, tr("Shuffle"), if on { Kind::Primary } else { Kind::Normal }, Act::Media(Cmd::Shuffle(!on)));
+        row.cut_left(6.0);
+    }
+    if let Some(mode) = t.repeat {
+        let label = match mode {
+            1 => tr("Repeat one"),
+            2 => tr("Repeat all"),
+            _ => tr("Repeat"),
+        };
+        ui.button(row.cut_left(98.0).inset(0.0, 1.0), None, label, if mode > 0 { Kind::Primary } else { Kind::Normal }, Act::Media(Cmd::Repeat((mode + 2) % 3)));
+        row.cut_left(6.0);
+    }
+    if t.sources > 1 {
+        ui.button(row.cut_left(76.0).inset(0.0, 1.0), None, tr("Switch"), Kind::Normal, Act::Media(Cmd::Other));
+    }
+    ui.icon_button(row.cut_right(30.0).center(30.0, 30.0), g::ADD, tr("Louder"), Act::PlayerVolume(2));
+    ui.icon_button(row.cut_right(30.0).center(30.0, 30.0), '\u{E738}', tr("Quieter"), Act::PlayerVolume(-2));
+    ui.right(tr("Vol"), row.cut_right(30.0), 11.5, 400, c.dim);
 }
 
 fn flyout(ui: &mut Ui) {
@@ -155,6 +189,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             return (cols as f32 * CELL + 16.0, n.div_ceil(HIDDEN_COLS) as f32 * CELL + 16.0);
         }
         Quick::Hub => return super::hub::size(st, ctx),
+        Quick::Player => return (400.0, 12.0 + 116.0 + 8.0 + 34.0 + 12.0),
         Quick::Notes => {
             let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
             PAD * 2.0 + 48.0 + if list > 0.0 { list } else { 90.0 }
@@ -170,6 +205,9 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, q: Quick) {
     if q == Quick::Hidden {
         return flyout(ui);
+    }
+    if q == Quick::Player {
+        return player(ui);
     }
     if q == Quick::Hub {
         return super::hub::draw(ui);
@@ -189,7 +227,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Hidden => {}
         Quick::Notes => notifications(ui, a),
-        Quick::Hub => {}
+        Quick::Hub | Quick::Player => {}
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -470,6 +508,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Hidden => {}
         Quick::Notes => note_cards(ui),
         Quick::Hub => super::home::body(ui),
+        Quick::Player => {}
         Quick::Tray => {
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

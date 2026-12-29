@@ -688,12 +688,6 @@ fn pill(f: &mut Flow, st: &State) {
                     use smooth_platform::media::Cmd;
                     return super::home::transport_keys(ui, r, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
                 }
-                // With more than one player, dots say there is another to pull to.
-                if t.sources > 1 {
-                    for i in 0..t.sources.min(4) {
-                        ui.p.fill(rect(r.cx() - t.sources.min(4) as f32 * 4.0 + i as f32 * 8.0 + 2.0, r.bottom() - 4.0, 3.0, 3.0), 1.5, c.faint);
-                    }
-                }
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);

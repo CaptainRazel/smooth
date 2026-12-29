@@ -252,6 +252,7 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
+            l.toggle(tr("Lock bubbles in place"), tr("So that pulling one does not move it"), cfg.bar.lock_islands, |c| c.bar.lock_islands ^= true);
             l.toggle(tr("Right-click anywhere on the bar"), tr("Empty places along the bar open its menu"), cfg.bar.click_anywhere, |c| c.bar.click_anywhere ^= true);
             l.section(tr("Start menu items"));
             for e in super::menu::start_entries().into_iter().filter(|e| e.id != "settings") {
@@ -371,7 +372,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Home => {
             l.section(tr("Middle bubble"));
             l.toggle(tr("Hide it when there is nothing to tell"), tr("Music, timers and notifications still show"), cfg.bar.pill_hidden, |c| c.bar.pill_hidden ^= true);
-            l.pick(tr("Open by resting the pointer on it"), "", picks!(cfg.bar.hover_open, bar.hover_open; tr("Off") => 0, tr("1 s") => 1, tr("2 s") => 2, tr("5 s") => 5));
+            l.pick(tr("Grow into a player when the pointer rests on it"), "", picks!(cfg.bar.hover_open, bar.hover_open; tr("Off") => 0, tr("1 s") => 1, tr("2 s") => 2, tr("5 s") => 5));
             l.section(tr("What the clock opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
