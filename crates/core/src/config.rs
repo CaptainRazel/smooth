@@ -224,6 +224,10 @@ pub struct Bar {
     pub hub: Vec<String>,
     /// Games added as programs; shortcuts are copied into the games folder instead.
     pub games: Vec<String>,
+    /// The order the games were put in.
+    pub game_order: Vec<String>,
+    /// Bubbles cannot be dragged to another place.
+    pub lock_islands: bool,
     /// Seconds of resting on the middle bubble until it opens by itself; 0 is never.
     pub hover_open: u8,
     /// Entries of the Start button's menu that are turned off.
@@ -390,7 +394,9 @@ impl Default for Bar {
             pill_hidden: false,
             hub: vec!["games".into(), "media".into(), "devices".into(), "folders".into()],
             games: vec![],
-            hover_open: 2,
+            game_order: vec![],
+            lock_islands: false,
+            hover_open: 1,
             start_hidden: vec![],
         }
     }
