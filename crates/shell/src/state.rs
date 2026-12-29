@@ -57,6 +57,8 @@ pub enum Quick {
     Hidden,
     /// Only the notifications, from the bell.
     Notes,
+    /// What the middle bubble opens.
+    Hub,
     Wifi,
     Bluetooth,
     Sound,
@@ -183,8 +185,10 @@ pub enum Act {
     ShowDesktop,
     /// Start with only its search box.
     SearchOnly,
-    /// A web search in a narrow window on the right.
-    SideSearch(String),
+    HubEdit,
+    GamesFolder,
+    /// A shortcut from the games folder.
+    Play(String),
     /// A pinned or recent item, for the app with this id.
     Jump(String, String, String),
     /// A second menu beside the open one.
@@ -404,6 +408,9 @@ pub struct State {
     pub jumps: Vec<os::jumps::Jump>,
     /// The pointer is on the button for the desktop.
     pub desktop_hover: bool,
+    pub pill_hover: bool,
+    pub hub_edit: bool,
+    pub games: Vec<(String, String)>,
     /// Where a dragged file is resting, since when, and whether that has been acted on.
     pub rest: Option<(String, std::time::Instant, bool)>,
     /// Wireless devices as BatteryHub reads them: kind, percent, charging, name.
@@ -501,6 +508,9 @@ impl State {
             search_only: false,
             jumps: Vec::new(),
             desktop_hover: false,
+            pill_hover: false,
+            hub_edit: false,
+            games: Vec::new(),
             rest: None,
             wireless: Vec::new(),
             screens: vec![],
@@ -641,7 +651,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.track.as_ref().is_some_and(|t| t.playing || (self.pill_hover && !self.cfg.bar.pill_hidden)) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())

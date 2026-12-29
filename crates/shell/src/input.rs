@@ -260,6 +260,11 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        let on_bubble = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::Pill), _)));
+        if self.st.pill_hover != on_bubble {
+            self.st.pill_hover = on_bubble;
+            self.dirty |= crate::views::topic::PILL;
+        }
         let over = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::ShowDesktop), _)));
         if self.st.desktop_hover != over {
             self.st.desktop_hover = over;

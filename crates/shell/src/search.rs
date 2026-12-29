@@ -160,10 +160,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let e = st.cfg.search.engine;
     v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
-    if st.cfg.search.side && smooth_platform::side::brave().is_some() {
-        let url = smooth_core::config::Engine::Brave.url(q);
-        v.push(hit(q, tr("Search with Brave on the side"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::SideSearch(url), 39));
-    }
     sort(&mut v);
     v
 }

@@ -56,7 +56,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden | Quick::Notes))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden | Quick::Notes | Quick::Hub))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -393,11 +393,23 @@ impl App {
                     }
                 });
             }
-            Act::SideSearch(url) => {
-                let Some(brave) = smooth_platform::side::brave() else { return };
+            Act::HubEdit => {
+                self.st.hub_edit ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::GamesFolder => {
+                let folder = crate::views::hub::games_folder();
                 self.expect();
                 self.close(false);
-                util::thread("search on the side", move || smooth_platform::side::open(&brave, &url));
+                let _ = std::fs::create_dir_all(&folder);
+                util::open(&folder.to_string_lossy());
+            }
+            Act::Play(path) => {
+                self.expect();
+                self.close(false);
+                util::thread("start a game", move || {
+                    util::open(&path);
+                });
             }
             Act::Url(u) => {
                 self.expect();
