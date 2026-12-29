@@ -315,3 +315,16 @@ fn read(file: &std::path::Path, max: usize) -> Vec<Jump> {
             .collect()
     }
 }
+
+/// The program a shortcut starts.
+pub fn link_target(path: &str) -> Option<String> {
+    unsafe {
+        let file: IPersistStream = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let as_file: windows::Win32::System::Com::IPersistFile = file.cast().ok()?;
+        as_file.Load(&HSTRING::from(path), STGM_READ).ok()?;
+        let link: IShellLinkW = file.cast().ok()?;
+        let mut out = [0u16; 1024];
+        link.GetPath(&mut out, std::ptr::null_mut(), 0).ok()?;
+        Some(wide(&out)).filter(|p| !p.is_empty())
+    }
+}

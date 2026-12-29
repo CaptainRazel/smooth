@@ -603,8 +603,11 @@ pub fn turn_app(app: &str, by: f32) -> Option<(String, f32)> {
                     continue;
                 }
                 let x = (v.GetMasterVolume().unwrap_or(1.0) + by).clamp(0.0, 1.0);
-                let _ = v.SetMasterVolume(x, std::ptr::null());
-                let _ = v.SetMute(false, std::ptr::null());
+                // By nothing only asks how loud it is.
+                if by != 0.0 {
+                    let _ = v.SetMasterVolume(x, std::ptr::null());
+                    let _ = v.SetMute(false, std::ptr::null());
+                }
                 found = Some((name, x));
             }
         }
