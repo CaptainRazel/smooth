@@ -66,6 +66,8 @@ pub enum Cmd {
     Seek(f64),
     /// Follow the next app that has something to play.
     Other,
+    /// And the one before.
+    Back,
     Players,
     Preview(u64, Button),
 }
@@ -272,11 +274,12 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 }
             }
             let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            if cmd == Cmd::Other && all.len() > 1 {
+            if matches!(cmd, Cmd::Other | Cmd::Back) && all.len() > 1 {
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+                let step = if cmd == Cmd::Back { all.len() - 1 } else { 1 };
+                picked = Some(name(&all[(at + step) % all.len()]));
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
+            if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Back) || watch.is_none() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
