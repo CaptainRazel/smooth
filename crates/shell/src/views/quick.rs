@@ -154,6 +154,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let cols = n.min(HIDDEN_COLS);
             return (cols as f32 * CELL + 16.0, n.div_ceil(HIDDEN_COLS) as f32 * CELL + 16.0);
         }
+        Quick::Hub => return super::hub::size(st, ctx),
         Quick::Notes => {
             let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
             PAD * 2.0 + 48.0 + if list > 0.0 { list } else { 90.0 }
@@ -170,6 +171,9 @@ pub fn draw(ui: &mut Ui, q: Quick) {
     if q == Quick::Hidden {
         return flyout(ui);
     }
+    if q == Quick::Hub {
+        return super::hub::draw(ui);
+    }
     let a = ui.p.area().inset(PAD, PAD);
     match q {
         Quick::Main => main(ui, a),
@@ -185,6 +189,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Hidden => {}
         Quick::Notes => notifications(ui, a),
+        Quick::Hub => {}
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -464,6 +469,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     match q {
         Quick::Hidden => {}
         Quick::Notes => note_cards(ui),
+        Quick::Hub => {}
         Quick::Tray => {
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

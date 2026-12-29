@@ -369,7 +369,9 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Home => {
-            l.section(tr("What the pill opens"));
+            l.section(tr("Middle bubble"));
+            l.toggle(tr("Hide it when there is nothing to tell"), tr("Music, timers and notifications still show"), cfg.bar.pill_hidden, |c| c.bar.pill_hidden ^= true);
+            l.section(tr("What the clock opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
@@ -381,7 +383,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
-            l.toggle(tr("Brave on the side"), tr("Offer a search in a narrow Brave window on the right"), cfg.search.side, |c| c.search.side ^= true);
             l.pick(
                 tr("Search the web with"),
                 "",
