@@ -469,7 +469,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     match q {
         Quick::Hidden => {}
         Quick::Notes => note_cards(ui),
-        Quick::Hub => {}
+        Quick::Hub => super::home::body(ui),
         Quick::Tray => {
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

@@ -36,7 +36,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
+        let list = st.results.iter().take(ROWS).map(|h| if matches!(h.act, Act::WebSearch(_)) { 5.0 * 64.0 + 32.0 } else { CARD + h.more.len() as f32 * LINE }).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
     if st.search_only {
@@ -142,6 +142,33 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
+/// What Tavily found, in the pane beside the list.
+fn web(ui: &mut Ui, mut a: Rect, words: &str) {
+    let (st, c) = (ui.st, ui.c);
+    let found = st.web.as_ref().filter(|w| w.0 == words).and_then(|w| w.1.as_ref());
+    let asked = st.web.as_ref().is_some_and(|w| w.0 == words);
+    match found {
+        Some(Ok(list)) if !list.is_empty() => {
+            for h in list {
+                if a.h < 62.0 {
+                    break;
+                }
+                let mut r = a.cut_top(64.0);
+                ui.spot(r, &h.title, 10.0, Act::Url(h.url.clone()));
+                ui.text(&h.title, r.cut_top(20.0), 12.5, 600, c.accent);
+                ui.p.text(&h.text, rect(r.x, r.y, r.w, 34.0), smooth_compose::TextStyle { size: 11.5, weight: 400, align: smooth_compose::Align::Left, color: c.dim, wrap: true });
+            }
+        }
+        Some(Ok(_)) => ui.center(tr("Nothing found"), a, 13.0, 400, c.dim),
+        Some(Err(why)) => {
+            ui.center(tr("Search failed. Check the key"), a.cut_top(a.h / 2.0), 13.0, 600, c.text);
+            ui.center(why, a.cut_top(22.0), 11.5, 400, c.dim);
+        }
+        None if asked => ui.center(tr("Searching..."), a, 13.0, 400, c.dim),
+        None => ui.button(a.center(a.w.min(200.0), 36.0), None, tr("Search here"), Kind::Primary, Act::WebSearch(words.to_string())).role = Role::Button,
+    }
+}
+
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut foot = a.cut_bottom(20.0);
@@ -190,6 +217,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
+    if let Act::WebSearch(words) = &h.act {
+        return web(ui, side, words);
+    }
     let file = matches!(h.icon, IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
     match &h.icon {

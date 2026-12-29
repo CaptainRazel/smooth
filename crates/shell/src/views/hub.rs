@@ -13,14 +13,52 @@ const HEAD: f32 = 36.0;
 const GAP: f32 = 10.0;
 const GAME: f32 = 78.0;
 const COLS: usize = 4;
+const SHOT: f32 = 76.0;
 
-const ALL: [&str; 4] = ["games", "media", "devices", "folders"];
+/// The newest files of a folder.
+fn newest(folder: std::path::PathBuf, pictures: bool, most: usize) -> Vec<String> {
+    let mut all: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| {
+            let meta = f.metadata().ok()?;
+            let p = f.path();
+            let end = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            // Not what is still being downloaded, nor the folder's own settings.
+            let wanted = if pictures { ["png", "jpg", "jpeg"].contains(&end.as_str()) } else { !["ini", "tmp", "crdownload", "part"].contains(&end.as_str()) };
+            (meta.is_file() && wanted).then(|| Some((meta.modified().ok()?, p.to_string_lossy().into_owned())))?
+        })
+        .collect();
+    all.sort_by_key(|f| std::cmp::Reverse(f.0));
+    all.into_iter().take(most).map(|f| f.1).collect()
+}
+
+/// Where Win + Shift + S and Win + PrtScn save, also when OneDrive keeps the pictures.
+pub fn screenshots() -> Vec<String> {
+    let folders = [("USERPROFILE", r"Pictures\Screenshots"), ("OneDrive", r"Pictures\Screenshots")];
+    let mut all: Vec<_> = folders.iter().filter_map(|(v, under)| Some(std::path::Path::new(&std::env::var_os(v)?).join(under))).flat_map(|f| newest(f, true, 6)).collect();
+    all.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+    all.truncate(6);
+    all
+}
+
+pub fn downloads() -> Vec<String> {
+    std::env::var_os("USERPROFILE").map(|home| newest(std::path::Path::new(&home).join("Downloads"), false, 5)).unwrap_or_default()
+}
+
+const ALL: [&str; 9] = ["games", "media", "devices", "folders", "screenshots", "downloads", "timer", "lists", "calendar"];
 
 fn name(id: &str) -> &'static str {
     match id {
         "games" => tr("Games"),
         "media" => tr("Now playing"),
         "devices" => tr("Device batteries"),
+        "screenshots" => tr("Recent screenshots"),
+        "downloads" => tr("Recent downloads"),
+        "timer" => tr("Timer and focus"),
+        "lists" => tr("Stash, to do, notifications"),
+        "calendar" => tr("Calendar"),
         _ => tr("Quick folders"),
     }
 }
@@ -69,6 +107,11 @@ fn height(st: &State, id: &str) -> f32 {
                 24.0 + st.wireless.len() as f32 * 30.0
             }
         }
+        "screenshots" => 24.0 + if st.shots.len() > 3 { 2.0 * SHOT } else { SHOT },
+        "downloads" => 24.0 + st.downloads.len().max(1) as f32 * 30.0,
+        "timer" => 52.0,
+        "lists" => super::home::LISTS,
+        "calendar" => super::home::calendar_height(st),
         _ => 24.0 + 34.0,
     }
 }
@@ -140,6 +183,34 @@ pub fn draw(ui: &mut Ui) {
         a.cut_top(GAP);
         match id {
             "media" => super::home::media(ui, r),
+            "timer" => super::home::timer(ui, r),
+            "lists" => super::home::lists(ui, r),
+            "calendar" => super::home::calendar(ui, r),
+            "screenshots" => {
+                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
+                if st.shots.is_empty() {
+                    ui.center(tr("Screenshots you take show up here"), r, 12.5, 400, c.dim);
+                }
+                for (row, chunk) in st.shots.chunks(3).enumerate() {
+                    for (cell, path) in rect(r.x, r.y + row as f32 * SHOT, r.w, SHOT - 6.0).columns(3, 6.0).into_iter().zip(chunk) {
+                        ui.spot(cell, tr("Screenshot"), 8.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                        ui.picture(&IconRef::File(format!("preview:{path}")), cell.inset(2.0, 2.0));
+                    }
+                }
+            }
+            "downloads" => {
+                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
+                if st.downloads.is_empty() {
+                    ui.center(tr("Nothing downloaded"), r, 12.5, 400, c.dim);
+                }
+                for path in &st.downloads {
+                    let mut row = r.cut_top(30.0);
+                    let title = std::path::Path::new(path).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    ui.spot(row, &title, 8.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                    ui.picture(&IconRef::File(format!("type:{path}")), row.cut_left(28.0).center(18.0, 18.0));
+                    ui.text(&title, row, 12.5, 400, c.text);
+                }
+            }
             "games" => {
                 ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
                 let mut foot = r.cut_bottom(34.0);

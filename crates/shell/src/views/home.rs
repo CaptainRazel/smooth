@@ -86,6 +86,22 @@ pub fn draw(ui: &mut Ui) {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
+    if tab(st).is_some() {
+        lists(ui, a.cut_top(LISTS));
+        a.cut_top(10.0);
+    }
+    if h.calendar {
+        calendar(ui, a);
+    }
+}
+
+/// The height of the tabs with their list.
+pub(super) const LISTS: f32 = 36.0 + 10.0 + LIST;
+
+/// Stash, to-do and notifications under their tabs.
+pub(super) fn lists(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let _ = c;
     if let Some(on) = tab(st) {
         let items: Vec<_> = tabs(st)
             .into_iter()
@@ -101,7 +117,6 @@ pub fn draw(ui: &mut Ui) {
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
         let mut list = a.cut_top(LIST);
-        a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
@@ -123,9 +138,11 @@ pub fn draw(ui: &mut Ui) {
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
-    if h.calendar {
-        calendar(ui, a);
-    }
+}
+
+/// How tall the calendar is as a block of its own.
+pub(super) fn calendar_height(st: &State) -> f32 {
+    34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -223,7 +240,7 @@ pub(super) fn transport_keys(
     }
 }
 
-fn timer(ui: &mut Ui, r: Rect) {
+pub(super) fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
     let mut a = r.inset(10.0, 9.0);
@@ -351,7 +368,7 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+pub(super) fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();

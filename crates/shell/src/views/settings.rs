@@ -383,6 +383,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Search => {
             l.section(tr("Search"));
+            l.field(tr("Tavily key"), tr("Shows web results inside search. Stays on this PC"), Field::Tavily, "tvly-...");
             l.pick(
                 tr("Search the web with"),
                 "",
