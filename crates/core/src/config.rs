@@ -228,6 +228,10 @@ pub struct Bar {
     pub game_order: Vec<String>,
     /// Bubbles cannot be dragged to another place.
     pub lock_islands: bool,
+    /// Size of the game icons: 0 small, 1 medium, 2 large.
+    pub game_size: u8,
+    /// Show how long each game has been played.
+    pub playtime: bool,
     /// Seconds of resting on the middle bubble until it opens by itself; 0 is never.
     pub hover_open: u8,
     /// Entries of the Start button's menu that are turned off.
@@ -396,6 +400,8 @@ impl Default for Bar {
             games: vec![],
             game_order: vec![],
             lock_islands: false,
+            game_size: 1,
+            playtime: true,
             hover_open: 1,
             start_hidden: vec![],
         }
