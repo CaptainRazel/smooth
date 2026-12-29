@@ -69,12 +69,13 @@ pub fn games_folder() -> std::path::PathBuf {
 }
 
 /// The shortcuts in the games folder: name and path.
-pub fn games() -> Vec<(String, String)> {
+pub fn games(programs: &[String]) -> Vec<(String, String)> {
     let mut all: Vec<_> = std::fs::read_dir(games_folder())
         .into_iter()
         .flatten()
         .flatten()
         .map(|f| f.path())
+        .chain(programs.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()))
         .filter(|p| p.extension().is_some_and(|e| ["lnk", "url", "exe"].iter().any(|x| e.eq_ignore_ascii_case(x))))
         .filter_map(|p| Some((p.file_stem()?.to_string_lossy().into_owned(), p.to_string_lossy().into_owned())))
         .take(24)
@@ -214,15 +215,24 @@ pub fn draw(ui: &mut Ui) {
             "games" => {
                 ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
                 let mut foot = r.cut_bottom(34.0);
-                ui.button(foot.cut_left(180.0).inset(0.0, 3.0), Some(g::FOLDER), tr("Open games folder"), Kind::Normal, Act::GamesFolder);
+                ui.button(foot.cut_left(140.0).inset(0.0, 3.0), Some(g::ADD), tr("Add game"), Kind::Normal, Act::GameAdd);
+                if !st.games.is_empty() {
+                    foot.cut_left(8.0);
+                    let label = if st.removing { tr("Done") } else { tr("Remove games") };
+                    ui.button(foot.cut_left(150.0).inset(0.0, 3.0), None, label, Kind::Normal, Act::GameRemoving);
+                }
                 if st.games.is_empty() {
-                    ui.center(tr("Put your game shortcuts in the games folder"), r, 12.5, 400, c.dim);
+                    ui.center(tr("Add your games with the button below"), r, 12.5, 400, c.dim);
                 }
                 for (row, chunk) in st.games.chunks(COLS).enumerate() {
                     for (cell, (title, path)) in rect(r.x, r.y + row as f32 * GAME, r.w, GAME).columns(COLS, 6.0).into_iter().zip(chunk) {
-                        ui.spot(cell, title, 10.0, Act::Play(path.clone()));
+                        let act = if st.removing { Act::GameRemove(path.clone()) } else { Act::Play(path.clone()) };
+                        ui.spot(cell, title, 10.0, act);
                         ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - 20.0, cell.y + 6.0, 40.0, 40.0));
                         ui.center(title, rect(cell.x + 2.0, cell.y + 50.0, cell.w - 4.0, 20.0), 11.0, 400, c.text);
+                        if st.removing {
+                            ui.p.icon(g::CLOSE, rect(cell.right() - 20.0, cell.y, 18.0, 18.0), 11.0, c.accent);
+                        }
                     }
                 }
             }

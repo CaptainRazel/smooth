@@ -371,6 +371,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Home => {
             l.section(tr("Middle bubble"));
             l.toggle(tr("Hide it when there is nothing to tell"), tr("Music, timers and notifications still show"), cfg.bar.pill_hidden, |c| c.bar.pill_hidden ^= true);
+            l.pick(tr("Open by resting the pointer on it"), "", picks!(cfg.bar.hover_open, bar.hover_open; tr("Off") => 0, tr("1 s") => 1, tr("2 s") => 2, tr("5 s") => 5));
             l.section(tr("What the clock opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);

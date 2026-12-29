@@ -149,17 +149,10 @@ fn web(ui: &mut Ui, mut a: Rect, words: &str) {
     let asked = st.web.as_ref().is_some_and(|w| w.0 == words);
     match found {
         Some(Ok(list)) if !list.is_empty() => {
-            for h in list {
-                if a.h < 62.0 {
-                    break;
-                }
-                let mut r = a.cut_top(64.0);
-                ui.spot(r, &h.title, 10.0, Act::Url(h.url.clone()));
-                ui.text(&h.title, r.cut_top(20.0), 12.5, 600, c.accent);
-                ui.p.text(&h.text, rect(r.x, r.y, r.w, 34.0), smooth_compose::TextStyle { size: 11.5, weight: 400, align: smooth_compose::Align::Left, color: c.dim, wrap: true });
-            }
+            ui.text(tr("Quick answer"), a.cut_top(22.0), 11.5, 600, c.dim);
+            ui.p.text(&list[0].text, a, smooth_compose::TextStyle { size: 14.0, weight: 400, align: smooth_compose::Align::Left, color: c.text, wrap: true });
         }
-        Some(Ok(_)) => ui.center(tr("Nothing found"), a, 13.0, 400, c.dim),
+        Some(Ok(_)) => ui.center(tr("No answer found"), a, 13.0, 400, c.dim),
         Some(Err(why)) => {
             ui.center(tr("Search failed. Check the key"), a.cut_top(a.h / 2.0), 13.0, 600, c.text);
             ui.center(why, a.cut_top(22.0), 11.5, 400, c.dim);

@@ -688,6 +688,12 @@ fn pill(f: &mut Flow, st: &State) {
                     use smooth_platform::media::Cmd;
                     return super::home::transport_keys(ui, r, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
                 }
+                // With more than one player, dots say there is another to pull to.
+                if t.sources > 1 {
+                    for i in 0..t.sources.min(4) {
+                        ui.p.fill(rect(r.cx() - t.sources.min(4) as f32 * 4.0 + i as f32 * 8.0 + 2.0, r.bottom() - 4.0, 3.0, 3.0), 1.5, c.faint);
+                    }
+                }
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);
@@ -791,8 +797,16 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
         Pill::Volume => {
-            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+            let v = match &st.volume_of {
+                Some((_, v)) => *v,
+                None if st.sound.muted => 0.0,
+                None => st.sound.volume,
+            };
             f.gap(16.0);
+            if let Some((name, _)) = &st.volume_of {
+                f.text(name, 12.5, 600, c.text);
+                f.gap(10.0);
+            }
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
