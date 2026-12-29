@@ -97,29 +97,53 @@ fn player(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(12.0, 12.0);
     let Some(t) = &st.track else { return };
-    super::home::media(ui, a.cut_top(116.0));
-    a.cut_top(8.0);
-    let mut row = a.cut_top(34.0);
     use smooth_platform::media::Cmd;
+    // With two players, arrows around the name of the one on show.
+    if t.sources > 1 {
+        let mut head = a.cut_top(28.0);
+        a.cut_top(6.0);
+        ui.icon_button(head.cut_left(28.0), '\u{E76B}', tr("Previous player"), Act::Media(Cmd::Back));
+        ui.icon_button(head.cut_right(28.0), '\u{E76C}', tr("Next player"), Act::Media(Cmd::Other));
+        ui.center(&player_name(st, &t.app), head, 13.0, 600, c.text);
+    }
+    let card = a.cut_top(116.0);
+    super::home::media_card(ui, card, false);
+    // Shuffle and repeat sit on either side of the three buttons, between the two times.
+    let middle = (card.x + 12.0 + 92.0 + 14.0 + card.right() - 12.0) / 2.0;
+    let y = card.bottom() - 12.0 - 31.0;
+    let mut mark = |ui: &mut Ui, x: f32, glyph: char, on: bool, label: &str, cmd: Cmd| {
+        let q = rect(x, y, 30.0, 30.0);
+        ui.p.icon(glyph, q, 14.0, if on { c.good } else { c.text });
+        if on {
+            ui.p.circle(q.cx(), q.bottom() - 1.0, 2.0, c.good);
+        }
+        ui.spot(q, label, 15.0, Act::Media(cmd));
+    };
     if let Some(on) = t.shuffle {
-        ui.button(row.cut_left(88.0).inset(0.0, 1.0), None, tr("Shuffle"), if on { Kind::Primary } else { Kind::Normal }, Act::Media(Cmd::Shuffle(!on)));
-        row.cut_left(6.0);
+        mark(ui, middle - 96.0, '\u{E8B1}', on, tr("Shuffle"), Cmd::Shuffle(!on));
     }
     if let Some(mode) = t.repeat {
-        let label = match mode {
-            1 => tr("Repeat one"),
-            2 => tr("Repeat all"),
-            _ => tr("Repeat"),
+        let glyph = if mode == 1 { '\u{E8ED}' } else { '\u{E8EE}' };
+        // Off, then the whole list, then the one song.
+        let next = match mode {
+            0 => 2,
+            2 => 1,
+            _ => 0,
         };
-        ui.button(row.cut_left(98.0).inset(0.0, 1.0), None, label, if mode > 0 { Kind::Primary } else { Kind::Normal }, Act::Media(Cmd::Repeat((mode + 2) % 3)));
-        row.cut_left(6.0);
+        mark(ui, middle + 66.0, glyph, mode > 0, tr("Repeat"), Cmd::Repeat(next));
     }
-    if t.sources > 1 {
-        ui.button(row.cut_left(76.0).inset(0.0, 1.0), None, tr("Switch"), Kind::Normal, Act::Media(Cmd::Other));
+    if let Some(v) = st.player_volume {
+        a.cut_top(8.0);
+        ui.slider(a.cut_top(30.0), v, Some('\u{E767}'), tr("Volume"), Slide::Player(t.app.clone()));
     }
-    ui.icon_button(row.cut_right(30.0).center(30.0, 30.0), g::ADD, tr("Louder"), Act::PlayerVolume(2));
-    ui.icon_button(row.cut_right(30.0).center(30.0, 30.0), '\u{E738}', tr("Quieter"), Act::PlayerVolume(-2));
-    ui.right(tr("Vol"), row.cut_right(30.0), 11.5, 400, c.dim);
+}
+
+/// What a player is called, from the id it goes by.
+fn player_name(st: &State, app: &str) -> String {
+    if app.to_lowercase().contains("spotify") {
+        return "Spotify".into();
+    }
+    st.app_name(app.trim_end_matches(".exe"))
 }
 
 fn flyout(ui: &mut Ui) {
@@ -189,7 +213,11 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             return (cols as f32 * CELL + 16.0, n.div_ceil(HIDDEN_COLS) as f32 * CELL + 16.0);
         }
         Quick::Hub => return super::hub::size(st, ctx),
-        Quick::Player => return (400.0, 12.0 + 116.0 + 8.0 + 34.0 + 12.0),
+        Quick::Player => {
+            let head = if st.track.as_ref().is_some_and(|t| t.sources > 1) { 34.0 } else { 0.0 };
+            let volume = if st.player_volume.is_some() { 8.0 + 30.0 } else { 0.0 };
+            return (460.0, 12.0 + head + 116.0 + volume + 12.0);
+        }
         Quick::Notes => {
             let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
             PAD * 2.0 + 48.0 + if list > 0.0 { list } else { 90.0 }

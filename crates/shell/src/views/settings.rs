@@ -373,6 +373,8 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Middle bubble"));
             l.toggle(tr("Hide it when there is nothing to tell"), tr("Music, timers and notifications still show"), cfg.bar.pill_hidden, |c| c.bar.pill_hidden ^= true);
             l.pick(tr("Grow into a player when the pointer rests on it"), "", picks!(cfg.bar.hover_open, bar.hover_open; tr("Off") => 0, tr("1 s") => 1, tr("2 s") => 2, tr("5 s") => 5));
+            l.pick(tr("Game icon size"), "", picks!(cfg.bar.game_size, bar.game_size; tr("Small") => 0, tr("Medium") => 1, tr("Large") => 2));
+            l.toggle(tr("Show playtime"), tr("Counted while Smooth runs, from when this was added"), cfg.bar.playtime, |c| c.bar.playtime ^= true);
             l.section(tr("What the clock opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);

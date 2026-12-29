@@ -11,8 +11,16 @@ const W: f32 = 400.0;
 const PAD: f32 = 16.0;
 const HEAD: f32 = 36.0;
 const GAP: f32 = 10.0;
-const GAME: f32 = 86.0;
-const COLS: usize = 4;
+
+/// Icon, row height and games in a row, for the chosen size.
+fn grid(st: &State) -> (f32, f32, usize) {
+    let (icon, cols) = match st.cfg.bar.game_size {
+        0 => (32.0, 5),
+        2 => (64.0, 3),
+        _ => (48.0, 4),
+    };
+    (icon, icon + 34.0 + if st.cfg.bar.playtime { 14.0 } else { 0.0 }, cols)
+}
 const SHOT: f32 = 76.0;
 
 /// The newest files of a folder.
@@ -92,8 +100,9 @@ fn blocks(st: &State) -> Vec<&'static str> {
 fn height(st: &State, id: &str) -> f32 {
     match id {
         "games" => {
-            let rows = st.games.len().div_ceil(COLS);
-            24.0 + if rows == 0 { 62.0 } else { rows as f32 * GAME } + 34.0
+            let (_, tall, cols) = grid(st);
+            let rows = st.games.len().div_ceil(cols);
+            24.0 + if rows == 0 { 62.0 } else { rows as f32 * tall } + 34.0
         }
         "media" => {
             if st.track.is_some() {
@@ -217,22 +226,20 @@ pub fn draw(ui: &mut Ui) {
                 ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
                 let mut foot = r.cut_bottom(34.0);
                 ui.button(foot.cut_left(140.0).inset(0.0, 3.0), Some(g::ADD), tr("Add game"), Kind::Normal, Act::GameAdd);
-                if !st.games.is_empty() {
-                    foot.cut_left(8.0);
-                    let label = if st.removing { tr("Done") } else { tr("Remove games") };
-                    ui.button(foot.cut_left(150.0).inset(0.0, 3.0), None, label, Kind::Normal, Act::GameRemoving);
-                }
                 if st.games.is_empty() {
                     ui.center(tr("Add your games with the button below"), r, 12.5, 400, c.dim);
                 }
-                for (row, chunk) in st.games.chunks(COLS).enumerate() {
-                    for (cell, (title, path)) in rect(r.x, r.y + row as f32 * GAME, r.w, GAME).columns(COLS, 6.0).into_iter().zip(chunk) {
-                        let act = if st.removing { Act::GameRemove(path.clone()) } else { Act::Play(path.clone()) };
-                        ui.spot(cell, title, 10.0, act).drag = Some(format!("game:{path}"));
-                        ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - 24.0, cell.y + 4.0, 48.0, 48.0));
-                        ui.center(title, rect(cell.x + 2.0, cell.y + 58.0, cell.w - 4.0, 20.0), 11.0, 400, c.text);
-                        if st.removing {
-                            ui.p.icon(g::CLOSE, rect(cell.right() - 20.0, cell.y, 18.0, 18.0), 11.0, c.accent);
+                let (icon, tall, cols) = grid(st);
+                for (row, chunk) in st.games.chunks(cols).enumerate() {
+                    for (cell, (title, path)) in rect(r.x, r.y + row as f32 * tall, r.w, tall).columns(cols, 6.0).into_iter().zip(chunk) {
+                        let s = ui.spot(cell, title, 10.0, Act::Play(path.clone()));
+                        s.alt = Act::Open(What::Menu(Menu::Game(path.clone())));
+                        s.drag = Some(format!("game:{path}"));
+                        ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - icon / 2.0, cell.y + 4.0, icon, icon));
+                        ui.center(title, rect(cell.x + 2.0, cell.y + icon + 9.0, cell.w - 4.0, 18.0), 11.0, 400, c.text);
+                        if st.cfg.bar.playtime {
+                            let time = st.played.get(path).map_or_else(|| "-".to_string(), |m| crate::play::words(*m));
+                            ui.center(&time, rect(cell.x + 2.0, cell.y + icon + 26.0, cell.w - 4.0, 14.0), 10.0, 400, c.dim);
                         }
                     }
                 }

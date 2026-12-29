@@ -159,6 +159,11 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
 }
 
 pub(super) fn media(ui: &mut Ui, r: Rect) {
+    media_card(ui, r, true);
+}
+
+/// The card alone; `switch` puts the button for the other player in its corner.
+pub(super) fn media_card(ui: &mut Ui, r: Rect, switch: bool) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
@@ -179,7 +184,7 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
-    if t.sources > 1 {
+    if switch && t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }

@@ -155,6 +155,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false, pic: None };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::Game(path) => {
+            let mut v = vec![i(g::PLAY, tr("Play"), Act::Play(path.clone()))];
+            if let Some(id) = crate::play::steam_id(path) {
+                v.push(i(g::FOLDER, tr("Open in Steam library"), Act::Url(format!("steam://nav/games/details/{id}"))));
+            } else if !path.to_lowercase().ends_with(".url") {
+                v.push(i(g::SHIELD, tr("Run as administrator"), Act::RunAdmin(path.clone())));
+                let program = if path.to_lowercase().ends_with(".lnk") { smooth_platform::jumps::link_target(path).unwrap_or_else(|| path.clone()) } else { path.clone() };
+                v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(program)));
+            }
+            v.push(None);
+            v.push(i(g::CLOSE, tr("Remove"), Act::GameRemove(path.clone())));
+            v
+        }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
