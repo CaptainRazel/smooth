@@ -586,3 +586,28 @@ mod tests {
         assert!(rank("308046B0AF4A39CB", &spotify, 0.9, false) > rank("308046B0AF4A39CB", &[], 0.0, true));
     }
 }
+
+/// Turns the app a player belongs to up or down, on whichever output it plays. `app` is the id the player goes by.
+/// Gives the program's name and its new volume, or nothing when no program with sound matches.
+pub fn turn_app(app: &str, by: f32) -> Option<(String, f32)> {
+    let app = app.to_lowercase();
+    let mut found = None;
+    unsafe {
+        let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let all = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+        for i in 0..all.GetCount().ok()? {
+            let Ok(d) = all.Item(i) else { continue };
+            for (_, v, exe) in controls(&d).unwrap_or_default() {
+                let name = std::path::Path::new(&exe).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if name.is_empty() || !app.contains(&name.to_lowercase()) {
+                    continue;
+                }
+                let x = (v.GetMasterVolume().unwrap_or(1.0) + by).clamp(0.0, 1.0);
+                let _ = v.SetMasterVolume(x, std::ptr::null());
+                let _ = v.SetMute(false, std::ptr::null());
+                found = Some((name, x));
+            }
+        }
+    }
+    found
+}

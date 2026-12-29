@@ -1,4 +1,5 @@
 //! What is playing, from whichever app plays it.
+use windows::Media::MediaPlaybackAutoRepeatMode as Repeat;
 use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Sender};
@@ -28,6 +29,9 @@ pub struct Track {
     pub can_seek: bool,
     /// How many apps offer something to play.
     pub sources: usize,
+    /// Where the player offers it: whether it is shuffling, and what it repeats (0 nothing, 1 the song, 2 the list).
+    pub shuffle: Option<bool>,
+    pub repeat: Option<u8>,
 }
 impl Track {
     pub fn now(&self) -> f64 {
@@ -48,6 +52,7 @@ impl PartialEq for Track {
         same_cover
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
+            && (self.shuffle, self.repeat) == (o.shuffle, o.repeat)
             && (self.now() - o.now()).abs() < 1.5
     }
 }
@@ -68,6 +73,8 @@ pub enum Cmd {
     Other,
     /// And the one before.
     Back,
+    Shuffle(bool),
+    Repeat(u8),
     Players,
     Preview(u64, Button),
 }
@@ -222,6 +229,12 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_prev: c.IsPreviousEnabled()?,
         can_seek: c.IsPlaybackPositionEnabled()? && end > 0.0,
         sources,
+        shuffle: c.IsShuffleEnabled().unwrap_or(false).then(|| i.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false)),
+        repeat: c.IsRepeatEnabled().unwrap_or(false).then(|| match i.AutoRepeatMode().and_then(|v| v.Value()) {
+            Ok(Repeat::Track) => 1,
+            Ok(Repeat::List) => 2,
+            _ => 0,
+        }),
     })
 }
 
@@ -293,6 +306,12 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
+                    Cmd::Shuffle(on) => s.TryChangeShuffleActiveAsync(on).map(|_| ()),
+                    Cmd::Repeat(mode) => s.TryChangeAutoRepeatModeAsync(match mode {
+                        1 => Repeat::Track,
+                        2 => Repeat::List,
+                        _ => Repeat::None,
+                    }).map(|_| ()),
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
                     _ => Ok(()),
                 };
