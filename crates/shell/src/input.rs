@@ -127,9 +127,9 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
-            Grab::Press { x: px, y: py, drag: Some(d), button: Button::Left, .. } if d.starts_with("tray:") => {
+            Grab::Press { x: px, y: py, drag: Some(d), button: Button::Left, .. } if d.starts_with("tray:") || d.starts_with("game:") => {
                 if (x - px).hypot(y - py) > APP_DRAG {
-                    let key = d["tray:".len()..].to_owned();
+                    let key = d.strip_prefix("tray:").unwrap_or(d).to_owned();
                     self.hide_tip();
                     self.shown.icon = Some((key, self.screens[n].m.id, (x, y)));
                     self.dirty |= topic::VIEW;
@@ -161,7 +161,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.is_island(n, Slot::Bar(*i)) => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.is_island(n, Slot::Bar(*i)) && !self.st.cfg.bar.lock_islands && !(*i == Island::Pill && self.st.track.as_ref().is_some_and(|t| t.sources > 1)) => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -502,6 +502,23 @@ impl App {
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+                // A game let go over another takes its place.
+                if let Some(key) = spot.drag.as_deref().and_then(|d| d.strip_prefix("game:")) {
+                    if button == Button::Left && hit != Some((slot, Some(place))) {
+                        let under = hit
+                            .and_then(|(s, p)| self.screens[n].spot(s, p?))
+                            .and_then(|(s, _)| s.drag.as_deref()?.strip_prefix("game:").map(str::to_owned));
+                        let mut order: Vec<String> = self.st.games.iter().map(|g| g.1.clone()).collect();
+                        if let Some(to) = under.and_then(|u| order.iter().position(|p| *p == u)) {
+                            order.retain(|p| p != key);
+                            order.insert(to.min(order.len()), key.to_owned());
+                            self.st.games.sort_by_key(|g| order.iter().position(|p| *p == g.1));
+                            self.set(move |c| c.bar.game_order = order.clone());
+                            self.dirty |= topic::VIEW;
+                        }
+                        return;
+                    }
+                }
                 // A sideways pull on the middle bubble goes to the other player, as on a phone's now bar.
                 let pulled = x - pressed_x;
                 if button == Button::Left && matches!(slot, Slot::Bar(Island::Pill)) && pulled.abs() > 40.0 && self.st.track.as_ref().is_some_and(|t| t.sources > 1) {
@@ -749,7 +766,7 @@ impl App {
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
         // Over the player in the middle, or a playing app's icon, only that app gets louder or quieter.
         let app = match self.screens[n].surface(slot).map(|s| &s.what) {
-            Some(What::Island(Island::Pill)) if matches!(self.st.pill(), Pill::Media) => self.st.track.as_ref().map(|t| t.app.clone()),
+            Some(What::Island(Island::Pill)) if matches!(self.st.pill(), Pill::Media) || self.st.volume_of.is_some() => self.st.track.as_ref().map(|t| t.app.clone()),
             Some(What::Island(Island::Apps)) => self.screens[n].hit(&self.st, x, y).and_then(|(_, p)| match self.screens[n].spot(slot, p?)?.0.act.clone() {
                 Act::App(id) => Some(id),
                 _ => None,
@@ -781,22 +798,13 @@ impl App {
         self.point_clip();
     }
     /// Turns the sound of the app with this id, if it has any. Says whether it had.
-    fn app_volume(&mut self, app: &str, delta: i32) -> bool {
-        let app = app.to_lowercase();
-        let Some(s) = self.st.sound.sessions.iter_mut().find(|s| {
-            let name = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            !name.is_empty() && app.contains(&name)
-        }) else {
-            return false;
-        };
+    pub fn app_volume(&mut self, app: &str, delta: i32) -> bool {
         self.turned += delta;
         let steps = self.turned / 60;
+        self.turned -= steps * 60;
+        let Some((name, volume)) = audio::turn_app(app, steps as f32 * 0.02) else { return false };
         if steps != 0 {
-            self.turned -= steps * 60;
-            s.volume = (s.volume + steps as f32 * 0.02).clamp(0.0, 1.0);
-            let name = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.st.volume_of = Some((name, s.volume));
-            let _ = self.to.audio.send(audio::Cmd::Session(s.exe.clone(), s.volume));
+            self.st.volume_of = Some((name, volume));
             self.volume_shown();
         }
         true

@@ -67,7 +67,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
-    Game(String),
+    Game(Vec<String>),
     Web(String, Result<Vec<crate::state::WebHit>, String>),
     Wireless(Vec<(String, u8, bool, String)>),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -610,8 +610,9 @@ pub fn web_search(link: &Link, key: String, words: String) {
 pub fn choose_game(link: &Link) {
     let link = link.clone();
     std::thread::spawn(move || {
-        if let Some(p) = crate::pick::game() {
-            link.send(Msg::Game(p));
+        let chosen = crate::pick::games();
+        if !chosen.is_empty() {
+            link.send(Msg::Game(chosen));
         }
     });
 }

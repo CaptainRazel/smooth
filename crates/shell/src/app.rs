@@ -1177,21 +1177,23 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
-            Msg::Game(path) => {
-                let from = std::path::Path::new(&path);
-                if from.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-                    self.set(move |c| {
-                        if !c.bar.games.contains(&path) {
-                            c.bar.games.push(path.clone());
-                        }
-                    });
-                } else if let Some(name) = from.file_name() {
-                    // A copy of its own, so that the one on the desktop can go.
-                    let folder = crate::views::hub::games_folder();
-                    let _ = std::fs::create_dir_all(&folder);
-                    let _ = std::fs::copy(from, folder.join(name));
+            Msg::Game(chosen) => {
+                for path in chosen {
+                    let from = std::path::Path::new(&path);
+                    if from.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+                        self.set(move |c| {
+                            if !c.bar.games.contains(&path) {
+                                c.bar.games.push(path.clone());
+                            }
+                        });
+                    } else if let Some(name) = from.file_name() {
+                        // A copy of its own, so that the one on the desktop can go.
+                        let folder = crate::views::hub::games_folder();
+                        let _ = std::fs::create_dir_all(&folder);
+                        let _ = std::fs::copy(from, folder.join(name));
+                    }
                 }
-                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
                 self.dirty |= topic::VIEW;
             }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
@@ -1713,9 +1715,9 @@ impl App {
             }
         }
     }
-    /// The middle bubble's panel, opening by itself under a resting pointer.
+    /// The music bubble grows into its player under a resting pointer.
     fn open_bubble(&mut self) {
-        if !self.st.pill_hover || self.shown.panel.is_some() || self.shown.menu.is_some() {
+        if !self.st.pill_hover || self.st.track.is_none() || !matches!(self.st.pill(), Pill::Media) || self.shown.panel.is_some() || self.shown.menu.is_some() {
             return;
         }
         let found = self.screens.iter().find_map(|s| {
@@ -1723,12 +1725,7 @@ impl App {
             Some((s.m.id, surface.rect))
         });
         let Some((monitor, from)) = found else { return };
-        self.st.hub_edit = false;
-        self.st.removing = false;
-        self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
-        self.st.shots = crate::views::hub::screenshots();
-        self.st.downloads = crate::views::hub::downloads();
-        self.open_soft(What::Quick(Quick::Hub), monitor, from);
+        self.open_soft(What::Quick(Quick::Player), monitor, from);
         self.dirty |= topic::VIEW;
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
@@ -1746,7 +1743,7 @@ impl App {
         match w {
             What::Quick(Quick::Hub) => {
                 self.st.hub_edit = false;
-                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
                 self.st.removing = false;
                 self.st.shots = crate::views::hub::screenshots();
                 self.st.downloads = crate::views::hub::downloads();
@@ -1875,7 +1872,7 @@ impl App {
     }
     /// Whether this is already open, in any of its variants.
     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
-        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if a == b || [a, b].iter().all(|q| !matches!(q, Quick::Hidden | Quick::Notes | Quick::Hub)))))
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if a == b || [a, b].iter().all(|q| !matches!(q, Quick::Hidden | Quick::Notes | Quick::Hub | Quick::Player)))))
     }
 
     // Things that happen to the user.

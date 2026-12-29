@@ -59,6 +59,8 @@ pub enum Quick {
     Notes,
     /// What the middle bubble opens.
     Hub,
+    /// Only the player, when the pointer rests on the music.
+    Player,
     Wifi,
     Bluetooth,
     Sound,
@@ -198,6 +200,8 @@ pub enum Act {
     WebSearch(String),
     GameAdd,
     GameRemoving,
+    /// Notches of the wheel, for the player's own volume.
+    PlayerVolume(i32),
     GameRemove(String),
     /// A shortcut from the games folder.
     Play(String),

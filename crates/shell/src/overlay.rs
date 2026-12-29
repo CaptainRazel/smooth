@@ -58,7 +58,7 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         // The hidden icons are a small flyout above their arrow; the bubble stays as it is.
-        What::Quick(Quick::Hidden | Quick::Notes | Quick::Hub) => None,
+        What::Quick(Quick::Hidden | Quick::Notes | Quick::Hub | Quick::Player) => None,
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }

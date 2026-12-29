@@ -56,7 +56,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden | Quick::Notes | Quick::Hub))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Quick(Quick::Hidden | Quick::Notes | Quick::Hub | Quick::Player))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -412,6 +412,11 @@ impl App {
                 self.close(false);
                 jobs::choose_game(&self.link);
             }
+            Act::PlayerVolume(steps) => {
+                if let Some(app) = self.st.track.as_ref().map(|t| t.app.clone()) {
+                    self.app_volume(&app, steps * 60);
+                }
+            }
             Act::GameRemoving => {
                 self.st.removing ^= true;
                 self.dirty |= topic::VIEW;
@@ -424,7 +429,7 @@ impl App {
                 } else {
                     self.set(move |c| c.bar.games.retain(|g| *g != path));
                 }
-                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games);
+                self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
                 self.dirty |= topic::VIEW;
             }
             Act::Play(path) => {

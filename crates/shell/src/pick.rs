@@ -118,16 +118,18 @@ pub fn colour(link: &Link) {
     });
 }
 
-/// A game: a program or a shortcut, kept as the shortcut it is and not what it points to. Blocks.
-pub fn game() -> Option<String> {
-    unsafe {
+/// Games: programs or shortcuts, kept as the shortcuts they are and not what they point to. Blocks.
+pub fn games() -> Vec<String> {
+    let chosen = || unsafe {
         CoUninitialize();
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
         let name = HSTRING::from(tr("Game"));
         d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.lnk;*.url;*.exe") }]).ok()?;
-        d.SetOptions(d.GetOptions().ok()? | FOS_NODEREFERENCELINKS).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_NODEREFERENCELINKS | FOS_ALLOWMULTISELECT).ok()?;
         d.Show(None).ok()?;
-        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
-    }
+        let all = d.GetResults().ok()?;
+        Some((0..all.GetCount().ok()?).filter_map(|i| all.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)).collect::<Vec<_>>())
+    };
+    chosen().unwrap_or_default()
 }
