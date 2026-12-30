@@ -232,6 +232,8 @@ pub struct Bar {
     pub game_size: u8,
     /// Show how long each game has been played.
     pub playtime: bool,
+    /// The tiles of the network and sound menu, in their order.
+    pub tiles: Vec<String>,
     /// Seconds of resting on the middle bubble until it opens by itself; 0 is never.
     pub hover_open: u8,
     /// Entries of the Start button's menu that are turned off.
@@ -267,6 +269,8 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// The blocks of what the clock opens, in their order.
+    pub blocks: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -402,6 +406,7 @@ impl Default for Bar {
             lock_islands: false,
             game_size: 1,
             playtime: true,
+            tiles: ["quiet", "focus", "theme", "screenshot", "picker", "night", "cast", "access", "project", "hotspot", "nearby", "airplane"].map(String::from).to_vec(),
             hover_open: 1,
             start_hidden: vec![],
         }
@@ -409,7 +414,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, blocks: ["media", "timer", "lists", "calendar"].map(String::from).to_vec() }
     }
 }
 impl Default for WeatherCfg {
