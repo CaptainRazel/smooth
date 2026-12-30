@@ -39,31 +39,19 @@ fn agenda_height(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
-    }
-    if h.timer {
-        y += 52.0 + 10.0;
-    }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
-    }
+    let y = PAD * 2.0 + 50.0 + 12.0 + super::hub::stack_height(st, true);
     (W, y.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
     ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    let pencil = head.cut_right(36.0).center(30.0, 30.0);
+    ui.icon_button(pencil, if st.home_edit { '\u{E73E}' } else { '\u{E70F}' }, if st.home_edit { tr("Done") } else { tr("Edit") }, Act::HomeEdit);
     if let Some(r) = st.update.newer() {
         let b = head.cut_right(36.0).center(30.0, 30.0);
         ui.p.fill(b, 15.0, c.accent.alpha(0.18));
@@ -78,21 +66,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
-        a.cut_top(10.0);
-    }
-    if h.timer {
-        timer(ui, a.cut_top(52.0));
-        a.cut_top(10.0);
-    }
-    if tab(st).is_some() {
-        lists(ui, a.cut_top(LISTS));
-        a.cut_top(10.0);
-    }
-    if h.calendar {
-        calendar(ui, a);
-    }
+    super::hub::stack(ui, a, true);
 }
 
 /// The height of the tabs with their list.
@@ -197,10 +171,27 @@ pub(super) fn media_card(ui: &mut Ui, r: Rect, switch: bool) {
         let s = ui.spot(hit, tr("Open"), 8.0, act);
         s.detail = t.title.clone();
     }
+    let loud = a.cut_bottom(18.0);
+    if let Some(v) = st.player_volume {
+        let mut row = rect(loud.x, loud.y + 2.0, loud.w, 14.0);
+        ui.p.icon('\u{E767}', row.cut_left(16.0), 11.0, c.dim);
+        ui.right(&smooth_core::i18n::percent((v * 100.0).round() as u8), row.cut_right(38.0), 10.5, 400, c.dim);
+        row.cut_left(6.0);
+        row.cut_right(4.0);
+        let bar = rect(row.x, row.cy() - 1.5, row.w, 3.0);
+        ui.p.fill(bar, 1.5, c.track);
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0), 3.0), 1.5, c.text);
+        ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.0, c.text);
+        let s = ui.spot(row, tr("Volume"), 0.0, Act::Slide(Slide::Player(t.app.clone())));
+        s.role = Role::Slider;
+        s.glow = None;
+        s.value = v;
+    }
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
+        // The times stand at the two ends of the line.
+        let line = rect(a.x + 40.0, a.y + 1.0, a.w - 80.0, 14.0);
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;
         ui.p.fill(bar, 2.0, c.track);
@@ -212,12 +203,31 @@ pub(super) fn media_card(ui: &mut Ui, r: Rect, switch: bool) {
             s.glow = None;
             s.value = v;
         }
-        let w = 56.0;
-        ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
+        ui.text(&countdown(now as i64), rect(a.x, line.y, 40.0, 14.0), 10.5, 400, c.dim);
+        ui.right(&countdown(t.duration as i64), rect(a.right() - 40.0, line.y, 40.0, 14.0), 10.5, 400, c.dim);
     }
     use smooth_platform::media::Cmd;
     transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    let mut mark = |x: f32, glyph: char, on: bool, label: &str, cmd: Cmd| {
+        let q = rect(x, keys.cy() - 14.0, 28.0, 28.0);
+        ui.p.icon(glyph, q, 13.0, if on { c.good } else { c.dim });
+        if on {
+            ui.p.circle(q.cx(), q.bottom() - 1.0, 1.8, c.good);
+        }
+        ui.spot(q, label, 14.0, Act::Media(cmd));
+    };
+    if let Some(on) = t.shuffle {
+        mark(keys.cx() - 64.0 - 30.0, '\u{E8B1}', on, tr("Shuffle"), Cmd::Shuffle(!on));
+    }
+    if let Some(mode) = t.repeat {
+        // Off, then the whole list, then the one song.
+        let next = match mode {
+            0 => 2,
+            2 => 1,
+            _ => 0,
+        };
+        mark(keys.cx() + 66.0, if mode == 1 { '\u{E8ED}' } else { '\u{E8EE}' }, mode > 0, tr("Repeat"), Cmd::Repeat(next));
+    }
 }
 
 pub(super) fn transport_keys(

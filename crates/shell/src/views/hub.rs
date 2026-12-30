@@ -93,8 +93,10 @@ pub fn games(programs: &[String], order: &[String]) -> Vec<(String, String)> {
     all
 }
 
-fn blocks(st: &State) -> Vec<&'static str> {
-    st.cfg.bar.hub.iter().filter_map(|b| ALL.iter().copied().find(|a| a == b)).collect()
+/// The blocks of the clock's panel (`home`) or of the middle bubble's.
+fn blocks(st: &State, home: bool) -> Vec<&'static str> {
+    let list = if home { &st.cfg.home.blocks } else { &st.cfg.bar.hub };
+    list.iter().filter_map(|b| ALL.iter().copied().find(|a| a == b)).collect()
 }
 
 fn height(st: &State, id: &str) -> f32 {
@@ -106,7 +108,7 @@ fn height(st: &State, id: &str) -> f32 {
         }
         "media" => {
             if st.track.is_some() {
-                116.0
+                136.0
             } else {
                 0.0
             }
@@ -131,18 +133,18 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let y = if st.hub_edit {
         PAD * 2.0 + HEAD + ALL.len() as f32 * 40.0
     } else {
-        PAD * 2.0 + HEAD + blocks(st).iter().map(|b| height(st, b)).filter(|h| *h > 0.0).map(|h| h + GAP).sum::<f32>()
+        PAD * 2.0 + HEAD + blocks(st, false).iter().map(|b| height(st, b)).filter(|h| *h > 0.0).map(|h| h + GAP).sum::<f32>()
     };
     (W, y.min(ctx.h - 24.0))
 }
 
-fn set(change: impl Fn(&mut Vec<String>) + 'static) -> Act {
-    Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| change(&mut c.bar.hub)))
+fn set(home: bool, change: impl Fn(&mut Vec<String>) + 'static) -> Act {
+    Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| change(if home { &mut c.home.blocks } else { &mut c.bar.hub })))
 }
 
-fn edit(ui: &mut Ui, mut a: Rect) {
+fn edit(ui: &mut Ui, mut a: Rect, home: bool) {
     let c = ui.c;
-    let on = blocks(ui.st);
+    let on = blocks(ui.st, home);
     let off = ALL.iter().copied().filter(|b| !on.contains(b));
     for (n, id) in on.iter().copied().chain(off).enumerate() {
         let mut row = a.cut_top(40.0).inset(0.0, 3.0);
@@ -151,17 +153,17 @@ fn edit(ui: &mut Ui, mut a: Rect) {
         row.cut_left(12.0);
         let end = row.cut_right(40.0).center(30.0, 30.0);
         if shown {
-            ui.icon_button(end, g::CLOSE, tr("Remove"), set(move |h| h.retain(|b| b != id)));
+            ui.icon_button(end, g::CLOSE, tr("Remove"), set(home, move |h| h.retain(|b| b != id)));
             let down = row.cut_right(34.0).center(30.0, 30.0);
             let up = row.cut_right(34.0).center(30.0, 30.0);
             if n > 0 {
-                ui.icon_button(up, '\u{E70E}', tr("Move up"), set(move |h| swap(h, id, -1)));
+                ui.icon_button(up, '\u{E70E}', tr("Move up"), set(home, move |h| swap(h, id, -1)));
             }
             if n + 1 < on.len() {
-                ui.icon_button(down, '\u{E70D}', tr("Move down"), set(move |h| swap(h, id, 1)));
+                ui.icon_button(down, '\u{E70D}', tr("Move down"), set(home, move |h| swap(h, id, 1)));
             }
         } else {
-            ui.icon_button(end, g::ADD, tr("Add"), set(move |h| h.push(id.to_owned())));
+            ui.icon_button(end, g::ADD, tr("Add"), set(home, move |h| h.push(id.to_owned())));
         }
         ui.text(name(id), row, 13.0, 600, if shown { c.text } else { c.dim });
     }
@@ -183,9 +185,25 @@ pub fn draw(ui: &mut Ui) {
     ui.icon_button(pencil, if st.hub_edit { '\u{E73E}' } else { '\u{E70F}' }, if st.hub_edit { tr("Done") } else { tr("Edit") }, Act::HubEdit);
     ui.text(&super::bar::greeting(st), head, 15.0, 600, c.text);
     if st.hub_edit {
-        return edit(ui, a);
+        return edit(ui, a, false);
     }
-    for id in blocks(st) {
+    stack(ui, a, false);
+}
+
+pub(super) fn stack_height(st: &State, home: bool) -> f32 {
+    if home && st.home_edit {
+        return ALL.len() as f32 * 40.0;
+    }
+    blocks(st, home).iter().map(|b| height(st, b)).filter(|h| *h > 0.0).map(|h| h + GAP).sum()
+}
+
+/// The chosen blocks one under the other, or the list to choose them from.
+pub(super) fn stack(ui: &mut Ui, mut a: Rect, home: bool) {
+    let (st, c) = (ui.st, ui.c);
+    if home && st.home_edit {
+        return edit(ui, a, true);
+    }
+    for id in blocks(st, home) {
         let h = height(st, id);
         if h <= 0.0 {
             continue;
@@ -237,7 +255,7 @@ pub fn draw(ui: &mut Ui) {
                         s.drag = Some(format!("game:{path}"));
                         ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - icon / 2.0, cell.y + 4.0, icon, icon));
                         ui.center(title, rect(cell.x + 2.0, cell.y + icon + 9.0, cell.w - 4.0, 18.0), 11.0, 400, c.text);
-                        if st.cfg.bar.playtime {
+                        if st.cfg.bar.playtime && !st.launched.contains(path) {
                             let time = st.played.get(path).map_or_else(|| "-".to_string(), |m| crate::play::words(*m));
                             ui.center(&time, rect(cell.x + 2.0, cell.y + icon + 26.0, cell.w - 4.0, 14.0), 10.0, 400, c.dim);
                         }

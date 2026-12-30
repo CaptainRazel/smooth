@@ -80,6 +80,21 @@ fn note_cards(ui: &mut Ui) {
     }
 }
 
+fn tiles_height(st: &State) -> f32 {
+    let n = if st.tiles_edit { 12 } else { st.cfg.bar.tiles.len().min(12) };
+    let rows = n.div_ceil(4).max(1) as f32;
+    rows * 66.0 + (rows - 1.0) * 8.0
+}
+
+fn pick_tile(id: &'static str) -> Act {
+    Act::Set(Rc::new(move |c| match c.bar.tiles.iter().position(|t| t == id) {
+        Some(i) => {
+            c.bar.tiles.remove(i);
+        }
+        None => c.bar.tiles.push(id.to_owned()),
+    }))
+}
+
 /// The picture of a dragged icon.
 pub(super) fn ghost(ui: &mut Ui, key: &str) {
     if let Some(path) = key.strip_prefix("game:") {
@@ -106,36 +121,8 @@ fn player(ui: &mut Ui) {
         ui.icon_button(head.cut_right(28.0), '\u{E76C}', tr("Next player"), Act::Media(Cmd::Other));
         ui.center(&player_name(st, &t.app), head, 13.0, 600, c.text);
     }
-    let card = a.cut_top(116.0);
+    let card = a.cut_top(136.0);
     super::home::media_card(ui, card, false);
-    // Shuffle and repeat sit on either side of the three buttons, between the two times.
-    let middle = (card.x + 12.0 + 92.0 + 14.0 + card.right() - 12.0) / 2.0;
-    let y = card.bottom() - 12.0 - 31.0;
-    let mut mark = |ui: &mut Ui, x: f32, glyph: char, on: bool, label: &str, cmd: Cmd| {
-        let q = rect(x, y, 30.0, 30.0);
-        ui.p.icon(glyph, q, 14.0, if on { c.good } else { c.text });
-        if on {
-            ui.p.circle(q.cx(), q.bottom() - 1.0, 2.0, c.good);
-        }
-        ui.spot(q, label, 15.0, Act::Media(cmd));
-    };
-    if let Some(on) = t.shuffle {
-        mark(ui, middle - 96.0, '\u{E8B1}', on, tr("Shuffle"), Cmd::Shuffle(!on));
-    }
-    if let Some(mode) = t.repeat {
-        let glyph = if mode == 1 { '\u{E8ED}' } else { '\u{E8EE}' };
-        // Off, then the whole list, then the one song.
-        let next = match mode {
-            0 => 2,
-            2 => 1,
-            _ => 0,
-        };
-        mark(ui, middle + 66.0, glyph, mode > 0, tr("Repeat"), Cmd::Repeat(next));
-    }
-    if let Some(v) = st.player_volume {
-        a.cut_top(8.0);
-        ui.slider(a.cut_top(30.0), v, Some('\u{E767}'), tr("Volume"), Slide::Player(t.app.clone()));
-    }
 }
 
 /// What a player is called, from the id it goes by.
@@ -202,7 +189,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 3.0 * 66.0 + 16.0 + 12.0 + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + tiles_height(st) + 12.0 + 36.0
         }
         Quick::Hidden => {
             let n = hidden(st).len();
@@ -215,8 +202,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Hub => return super::hub::size(st, ctx),
         Quick::Player => {
             let head = if st.track.as_ref().is_some_and(|t| t.sources > 1) { 34.0 } else { 0.0 };
-            let volume = if st.player_volume.is_some() { 8.0 + 30.0 } else { 0.0 };
-            return (460.0, 12.0 + head + 116.0 + volume + 12.0);
+            return (460.0, 12.0 + head + 136.0 + 12.0);
         }
         Quick::Notes => {
             let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
@@ -381,7 +367,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.tip = Some(label.into());
 
     // Use the tile area so the volume control and the tray stay under the pointer.
-    let mut tiles = a.cut_top(226.0);
+    let mut tiles = a.cut_top(tiles_height(st));
     if st.mixer {
         ui.text(label, tiles.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         tiles.cut_bottom(12.0);
@@ -392,7 +378,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let mut foot = a.cut_top(36.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
+    ui.icon_button(foot.cut_right(36.0), if st.tiles_edit { '\u{E73E}' } else { '\u{E70F}' }, if st.tiles_edit { tr("Done") } else { tr("Edit tiles") }, Act::TilesEdit);
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
@@ -408,7 +394,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 12] = [
+    let all: [(char, &str, Option<bool>, Act); 12] = [
         (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
         (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
         (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
@@ -425,10 +411,20 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
         ('\u{E72D}', tr("Nearby sharing"), None, Act::Url("ms-settings:crossdevice".into())),
         ('\u{E709}', tr("Airplane mode"), None, Act::Url("ms-settings:network-airplanemode".into())),
     ];
-    let mut it = tiles.into_iter();
-    for _ in 0..3 {
+    const IDS: [&str; 12] = ["quiet", "focus", "theme", "screenshot", "picker", "night", "cast", "access", "project", "hotspot", "nearby", "airplane"];
+    let mut left: Vec<_> = IDS.into_iter().zip(all).map(Some).collect();
+    let mut order: Vec<_> = st.cfg.bar.tiles.iter().filter_map(|t| left.iter_mut().find(|x| x.as_ref().is_some_and(|x| x.0 == t))?.take()).collect();
+    if st.tiles_edit {
+        order.extend(left.into_iter().flatten());
+    }
+    let rows = order.len().div_ceil(4);
+    let mut it = order.into_iter();
+    for _ in 0..rows {
         for r in a.cut_top(66.0).columns(4, 8.0) {
-            if let Some((gl, l, on, act)) = it.next() {
+            if let Some((id, (gl, l, on, act))) = it.next() {
+                // While choosing, a click puts a tile in or takes it out, and pulling one moves it.
+                let chosen = st.cfg.bar.tiles.iter().any(|t| t == id);
+                let (on, act) = if st.tiles_edit { (Some(chosen), pick_tile(id)) } else { (on, act) };
                 small(ui, r, gl, l, on, act);
             }
         }

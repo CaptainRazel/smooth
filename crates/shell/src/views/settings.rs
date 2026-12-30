@@ -376,12 +376,9 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Game icon size"), "", picks!(cfg.bar.game_size, bar.game_size; tr("Small") => 0, tr("Medium") => 1, tr("Large") => 2));
             l.toggle(tr("Show playtime"), tr("Counted while Smooth runs, from when this was added"), cfg.bar.playtime, |c| c.bar.playtime ^= true);
             l.section(tr("What the clock opens"));
-            l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
-            l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
-            l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
@@ -556,6 +553,9 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
+            l.section(tr("Your settings"));
+            l.button(tr("Back up"), tr("Copies settings, games and playtime to Documents\\Smooth backup"), tr("Back up now"), Act::Backup(false));
+            l.button(tr("Restore"), tr("Brings back what was copied there"), tr("Restore"), Act::Backup(true));
             l.section(smooth_core::APP);
             let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());

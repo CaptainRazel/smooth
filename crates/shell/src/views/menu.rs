@@ -59,7 +59,7 @@ pub(crate) fn start_entries() -> Vec<Entry> {
         e("explorer", 1, g::FOLDER, tr("File Explorer"), url("explorer.exe")),
         e("search", 1, g::SEARCH, tr("Search"), Act::Open(What::Start)),
         e("run", 1, g::WINDOW, tr("Run"), url("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
-        e("shutdown", 2, g::POWER, tr("Shut down or sign out  ›"), Act::Submenu(Menu::Power)),
+        e("shutdown", 2, g::POWER, tr("Shut down or restart  ›"), Act::Submenu(Menu::Power)),
         e("desktop", 2, g::SCREEN, tr("Desktop"), Act::ShowDesktop),
     ]
 }
@@ -201,10 +201,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
-            i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
-            None,
-            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
         ],
         Menu::Start => {
             let mut v = vec![];

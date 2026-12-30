@@ -669,6 +669,17 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
         Pill::Media => {
+            // With two players, a small arrow at each end of the bubble goes to the other.
+            let arrows = st.track.as_ref().is_some_and(|t| t.sources > 1);
+            if arrows {
+                use smooth_platform::media::Cmd;
+                f.gap(4.0);
+                f.add(18.0, |ui, r| {
+                    let q = r.center(18.0, 32.0);
+                    ui.p.icon('\u{E76B}', q, 9.0, c.faint);
+                    ui.spot(q, tr("Previous player"), 6.0, Act::Media(Cmd::Back));
+                });
+            }
             let Some(t) = &st.track else { return };
             f.gap(8.0);
             f.add(30.0, |ui, r| {
@@ -703,6 +714,15 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(14.0);
             f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
             f.gap(16.0);
+            if arrows {
+                use smooth_platform::media::Cmd;
+                f.add(18.0, |ui, r| {
+                    let q = r.center(18.0, 32.0);
+                    ui.p.icon('\u{E76C}', q, 9.0, c.faint);
+                    ui.spot(q, tr("Next player"), 6.0, Act::Media(Cmd::Other));
+                });
+                f.gap(4.0);
+            }
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
