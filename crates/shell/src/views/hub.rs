@@ -110,7 +110,7 @@ fn height(st: &State, id: &str) -> f32 {
             if st.track.is_some() {
                 146.0
             } else {
-                0.0
+                52.0
             }
         }
         "devices" => {
@@ -211,7 +211,14 @@ pub(super) fn stack(ui: &mut Ui, mut a: Rect, home: bool) {
         let mut r = a.cut_top(h);
         a.cut_top(GAP);
         match id {
-            "media" => super::home::media(ui, r),
+            "media" => {
+                if st.track.is_some() {
+                    super::home::media(ui, r);
+                } else {
+                    ui.p.fill(r, 12.0, c.track);
+                    ui.center(tr("Nothing is playing"), r, 12.5, 400, c.dim);
+                }
+            }
             "timer" => super::home::timer(ui, r),
             "lists" => super::home::lists(ui, r),
             "calendar" => super::home::calendar(ui, r),

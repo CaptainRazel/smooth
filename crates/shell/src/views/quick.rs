@@ -292,6 +292,7 @@ pub fn mode_name(m: Mode) -> &'static str {
 
 const IDS: [&str; 17] = ["network", "bluetooth", "sound", "power", "sliders", "quiet", "focus", "theme", "screenshot", "picker", "night", "cast", "access", "project", "hotspot", "nearby", "airplane"];
 const BY_MIXER: f32 = 180.0;
+const EDIT_ROW: f32 = 34.0;
 
 /// A part of the menu: which, and how many of the four places in a row it takes.
 type Part = (&'static str, usize);
@@ -346,6 +347,9 @@ fn row_height(st: &State, ctx: Ctx, row: &[Part]) -> f32 {
 
 /// The height of all the parts, with room for the mixer under the sliders while it is open.
 fn parts_height(st: &State, ctx: Ctx) -> f32 {
+    if st.tiles_edit {
+        return IDS.len() as f32 * EDIT_ROW;
+    }
     let (mut before, mut after, mut past) = (0.0, 0.0f32, false);
     for row in rows(&parts(st)) {
         let h = row_height(st, ctx, &row);
@@ -442,13 +446,19 @@ fn tile(ui: &Ui, id: &str) -> Tile {
 
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let list = rows(&parts(st));
+    // Choosing is a list with a button for each change; otherwise the tiles.
+    let list = if st.tiles_edit {
+        editor(ui, a.cut_top(parts_height(st, ui.ctx)));
+        vec![]
+    } else {
+        rows(&parts(st))
+    };
     let mut list = list.into_iter();
     for row in list.by_ref() {
         let h = row_height(st, ui.ctx, &row);
         let mut r = a.cut_top(h);
         r.cut_bottom(if row[0].0 == "sliders" { 0.0 } else { 8.0 });
-        if row[0].0 == "sliders" && !st.tiles_edit {
+        if row[0].0 == "sliders" {
             r.cut_bottom(10.0);
             sliders(ui, r);
         } else {
@@ -490,41 +500,70 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// One tile, small or wide. While choosing, a click puts it in or takes it out, pulling moves it, and the
-/// corner changes its size.
-fn part(ui: &mut Ui, r: Rect, id: &'static str, span: usize) {
+/// Every part on a line of its own: its size, its place, and whether it is there.
+fn editor(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let list = parts(st);
+    let shown = |id: &str| st.cfg.bar.menu.iter().any(|e| e.split(':').next() == Some(id));
+    let last = list.iter().filter(|p| shown(p.0)).count();
+    for (n, (id, span)) in list.into_iter().enumerate() {
+        let mut row = a.cut_top(EDIT_ROW).inset(0.0, 2.0);
+        let on = shown(id);
+        ui.p.fill(row, 8.0, c.track);
+        row.cut_left(10.0);
+        let end = row.cut_right(34.0).center(28.0, 28.0);
+        if id != "sliders" {
+            ui.icon_button(end, if on { g::CLOSE } else { g::ADD }, if on { tr("Remove") } else { tr("Add") }, toggle_part(id));
+        }
+        let down = row.cut_right(30.0).center(28.0, 28.0);
+        let up = row.cut_right(30.0).center(28.0, 28.0);
+        if on && n > 0 {
+            ui.icon_button(up, '\u{E70E}', tr("Move up"), move_part(id, -1));
+        }
+        if on && n + 1 < last {
+            ui.icon_button(down, '\u{E70D}', tr("Move down"), move_part(id, 1));
+        }
+        let size = row.cut_right(62.0).inset(2.0, 2.0);
+        if on && id != "sliders" {
+            ui.button(size, None, if span == 2 { tr("Wide") } else { tr("Small") }, if span == 2 { Kind::Primary } else { Kind::Normal }, resize_part(id));
+        }
+        let t = tile(ui, id);
+        let name = match id {
+            "sliders" => tr("Volume sliders").to_string(),
+            "theme" => tr("Dark mode").to_string(),
+            "network" => tr("Network").to_string(),
+            _ => t.title,
+        };
+        ui.p.icon(t.glyph, row.cut_left(22.0).center(18.0, 18.0), 13.0, if on { c.text } else { c.dim });
+        row.cut_left(6.0);
+        ui.text(&name, row, 12.5, 600, if on { c.text } else { c.dim });
+    }
+}
+
+fn move_part(id: &'static str, by: isize) -> Act {
+    Act::Set(Rc::new(move |c| {
+        let menu = &mut c.bar.menu;
+        // The sliders are always there, also in a list that was saved without them.
+        if !menu.iter().any(|e| e == "sliders") {
+            menu.push("sliders".to_owned());
+        }
+        if let Some(i) = menu.iter().position(|e| e.split(':').next() == Some(id)) {
+            if let Some(j) = i.checked_add_signed(by).filter(|j| *j < menu.len()) {
+                menu.swap(i, j);
+            }
+        }
+    }))
+}
+
+/// One tile, small or wide.
+fn part(ui: &mut Ui, r: Rect, id: &'static str, span: usize) {
     let t = tile(ui, id);
-    let chosen = st.cfg.bar.menu.iter().any(|e| e.split(':').next() == Some(id));
-    let mut t = t;
-    if st.tiles_edit {
-        t.on = chosen;
-        t.act = if id == "sliders" { Act::None } else { toggle_part(id) };
-        t.more = None;
-    }
-    if id == "sliders" {
-        ui.p.fill(r, 12.0, c.track);
-        ui.center(tr("Volume and brightness sliders"), r, 12.5, 600, c.dim);
-        ui.spot(r, tr("Sliders"), 12.0, Act::None).drag = Some(format!("tile:{id}"));
-        return;
-    }
     if span == 2 {
         wide(ui, r, t.glyph, &t.title, &t.sub, t.on, t.act, t.more);
     } else {
         // Small, one with a page of its own goes there.
         let act = t.more.unwrap_or(t.act);
         small(ui, r, t.glyph, &t.title, Some(t.on), act);
-    }
-    if st.tiles_edit {
-        if let Some(s) = ui.out.spots.last_mut() {
-            s.drag = Some(format!("tile:{id}"));
-        }
-        if chosen {
-            let corner = rect(r.right() - 22.0, r.y + 2.0, 20.0, 20.0);
-            ui.p.fill(corner, 6.0, c.card);
-            ui.p.icon('\u{E740}', corner, 10.0, c.text);
-            ui.spot(corner, tr("Change size"), 6.0, resize_part(id));
-        }
     }
 }
 
