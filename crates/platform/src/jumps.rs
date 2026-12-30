@@ -328,3 +328,16 @@ pub fn link_target(path: &str) -> Option<String> {
         Some(wide(&out)).filter(|p| !p.is_empty())
     }
 }
+
+/// Shows one window alone, as the taskbar does while the pointer is on its preview; nothing puts all back.
+/// This is a function of the window manager that Windows does not document, found by its number.
+pub fn peek(window: Option<isize>, caller: isize) {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    type Peek = unsafe extern "system" fn(i32, isize, isize, u32, usize) -> i32;
+    unsafe {
+        let Ok(library) = LoadLibraryW(windows::core::w!("dwmapi.dll")) else { return };
+        let Some(found) = GetProcAddress(library, windows::core::PCSTR(113 as *const u8)) else { return };
+        let call: Peek = std::mem::transmute(found);
+        call(i32::from(window.is_some()), window.unwrap_or(0), caller, 3, 0x3244);
+    }
+}
