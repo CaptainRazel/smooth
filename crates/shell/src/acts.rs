@@ -403,6 +403,15 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Act::HomeEdit => {
+                self.st.home_edit ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::TilesEdit => {
+                self.st.tiles_edit ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Backup(restore) => self.backup(restore),
             Act::HubEdit => {
                 self.st.hub_edit ^= true;
                 self.dirty |= topic::VIEW;
@@ -736,5 +745,34 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+}
+
+impl App {
+    /// Copies the settings, the games and their times to or from a folder in Documents.
+    fn backup(&mut self, restore: bool) {
+        let Some(home) = std::env::var_os("USERPROFILE") else { return };
+        let out = std::path::Path::new(&home).join("Documents").join("Smooth backup");
+        let data = smooth_platform::util::data_dir();
+        let games = crate::views::hub::games_folder();
+        let (from, to) = if restore { (out.join("Games"), games) } else { (games, out.join("Games")) };
+        let _ = std::fs::create_dir_all(&to);
+        for f in std::fs::read_dir(from).into_iter().flatten().flatten() {
+            let _ = std::fs::copy(f.path(), to.join(f.file_name()));
+        }
+        if restore {
+            let _ = std::fs::copy(out.join("playtime.json"), data.join("playtime.json"));
+            self.st.played = crate::play::load();
+            let file = out.join("config.toml");
+            if file.is_file() {
+                let saved = smooth_core::config::Config::load(&file);
+                self.set(move |c| *c = saved.clone());
+            }
+        } else {
+            let _ = std::fs::copy(data.join("playtime.json"), out.join("playtime.json"));
+            let _ = self.st.cfg.save(&out.join("config.toml"));
+            smooth_platform::util::open(&out.to_string_lossy());
+        }
+        self.dirty |= topic::VIEW;
     }
 }

@@ -938,6 +938,9 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                if st.track.as_ref().map(|t| &t.app) != t.as_ref().map(|t| &t.app) {
+                    st.player_volume = t.as_ref().and_then(|t| smooth_platform::audio::turn_app(&t.app, 0.0)).map(|v| v.1);
+                }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
             }
@@ -1718,13 +1721,10 @@ impl App {
     }
     /// A minute more for every game that is running.
     fn count_play(&mut self) {
-        if !self.st.cfg.bar.playtime {
-            return;
-        }
         let programs: Vec<&str> = self.st.wins.iter().map(|w| w.exe.as_str()).collect();
         let mut more = false;
         for (_, path) in crate::views::hub::games(&self.st.cfg.bar.games, &[]) {
-            if crate::play::running(&path, &programs) {
+            if !crate::play::launcher(&path) && crate::play::running(&path, &programs) {
                 *self.st.played.entry(path).or_default() += 1;
                 more = true;
             }
@@ -1733,6 +1733,15 @@ impl App {
             crate::play::save(&self.st.played);
             self.dirty |= topic::VIEW;
         }
+    }
+    pub fn set_peek(&mut self, window: Option<isize>, caller: isize) {
+        if self.st.peek != window {
+            self.st.peek = window;
+            smooth_platform::jumps::peek(window, caller);
+        }
+    }
+    fn read_player_volume(&mut self) {
+        self.st.player_volume = self.st.track.as_ref().and_then(|t| smooth_platform::audio::turn_app(&t.app, 0.0)).map(|v| v.1);
     }
     /// The music bubble grows into its player under a resting pointer.
     fn open_bubble(&mut self) {
@@ -1744,7 +1753,7 @@ impl App {
             Some((s.m.id, surface.rect))
         });
         let Some((monitor, from)) = found else { return };
-        self.st.player_volume = self.st.track.as_ref().and_then(|t| smooth_platform::audio::turn_app(&t.app, 0.0)).map(|v| v.1);
+        self.read_player_volume();
         self.open_soft(What::Quick(Quick::Player), monitor, from);
         self.dirty |= topic::VIEW;
     }
@@ -1760,11 +1769,13 @@ impl App {
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
+        (self.st.home_edit, self.st.tiles_edit) = (false, false);
+        self.read_player_volume();
         match w {
             What::Quick(Quick::Hub) => {
                 self.st.hub_edit = false;
                 self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
-                
+                self.st.launched = self.st.games.iter().filter(|g| crate::play::launcher(&g.1)).map(|g| g.1.clone()).collect();
                 self.st.shots = crate::views::hub::screenshots();
                 self.st.downloads = crate::views::hub::downloads();
             }
@@ -1821,6 +1832,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.set_peek(None, 0);
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;

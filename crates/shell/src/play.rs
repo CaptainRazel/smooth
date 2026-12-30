@@ -1,7 +1,6 @@
 //! How long each game has been running, counted a minute at a time and kept in a file of its own.
 
 use std::collections::HashMap;
-use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 fn file() -> std::path::PathBuf {
     smooth_platform::util::data_dir().join("playtime.json")
@@ -28,10 +27,22 @@ pub fn steam_id(path: &str) -> Option<String> {
 }
 
 /// Whether the game is running: Steam says so itself, and others are known by their open window.
-pub fn running(path: &str, programs: &[&str]) -> bool {
-    if let Some(id) = steam_id(path) {
-        return smooth_platform::util::reg_u32(HKEY_CURRENT_USER, &format!(r"Software\Valve\Steam\Apps\{id}"), "Running") == Some(1);
+/// Games of a shop's launcher keep their own time, so they are neither counted nor given one.
+pub fn launcher(path: &str) -> bool {
+    // A web shortcut always goes through a launcher.
+    if path.to_lowercase().ends_with(".url") {
+        return true;
     }
+    let target = if path.to_lowercase().ends_with(".lnk") { smooth_platform::jumps::link_target(path).unwrap_or_default() } else { path.to_owned() };
+    let target = target.to_lowercase();
+    // A shortcut that starts no program of its own belongs to a shop.
+    target.is_empty()
+        || [r"\steamapps\", r"\steam\", r"\epic games\", r"\ubisoft", r"\rockstar games\", r"\riot games\", r"\gog galaxy\", r"\ea games\", r"\electronic arts\", r"\battle.net\", r"\xboxgames\", r"\windowsapps\"]
+            .iter()
+            .any(|shop| target.contains(shop))
+}
+
+pub fn running(path: &str, programs: &[&str]) -> bool {
     let target = if path.to_lowercase().ends_with(".lnk") { smooth_platform::jumps::link_target(path) } else { Some(path.to_owned()) };
     target.is_some_and(|t| programs.iter().any(|p| p.eq_ignore_ascii_case(&t)))
 }

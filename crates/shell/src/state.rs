@@ -199,6 +199,10 @@ pub enum Act {
     /// Start with only its search box.
     SearchOnly,
     HubEdit,
+    HomeEdit,
+    TilesEdit,
+    /// Copy the settings out, or with true bring them back.
+    Backup(bool),
     /// Results for these words, inside the panel.
     WebSearch(String),
     GameAdd,
@@ -430,6 +434,12 @@ pub struct State {
     pub hub_edit: bool,
     /// Minutes each game has been seen running.
     pub played: std::collections::HashMap<String, u32>,
+    /// The games that belong to a launcher.
+    pub launched: std::collections::HashSet<String>,
+    pub home_edit: bool,
+    pub tiles_edit: bool,
+    /// The window shown alone while the pointer is on its preview.
+    pub peek: Option<isize>,
     /// The volume of the app the player belongs to, if it has sound.
     pub player_volume: Option<f32>,
     /// The app whose volume the pill is showing, and that volume.
@@ -540,6 +550,10 @@ impl State {
             pill_hover: false,
             hub_edit: false,
             played: crate::play::load(),
+            launched: Default::default(),
+            home_edit: false,
+            tiles_edit: false,
+            peek: None,
             player_volume: None,
             volume_of: None,
             web: None,

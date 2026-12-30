@@ -260,6 +260,12 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        // On a window's preview that window shows alone, and off it everything is back.
+        let looked = hit.and_then(|(_, s, p)| match (self.screens[n].surface(s).map(|x| &x.what), self.screens[n].spot(s, p?)?.0.act.clone()) {
+            (Some(What::Windows(_)), Act::Window(w)) => Some(w),
+            _ => None,
+        });
+        self.set_peek(looked, win);
         let on_bubble = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::Pill), _)));
         if self.st.pill_hover != on_bubble {
             self.st.pill_hover = on_bubble;
@@ -492,6 +498,7 @@ impl App {
         let monitor = self.screens[n].m.id;
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
+        self.set_peek(None, 0);
         if self.shown.icon.take().is_some() {
             self.dirty |= topic::VIEW;
         }
@@ -515,6 +522,24 @@ impl App {
                             self.st.games.sort_by_key(|g| order.iter().position(|p| *p == g.1));
                             self.set(move |c| c.bar.game_order = order.clone());
                             self.dirty |= topic::VIEW;
+                        }
+                        return;
+                    }
+                }
+                // A tile let go over another takes its place.
+                if let Some(key) = spot.drag.as_deref().and_then(|d| d.strip_prefix("tile:")) {
+                    if button == Button::Left && hit != Some((slot, Some(place))) {
+                        let under = hit
+                            .and_then(|(s, p)| self.screens[n].spot(s, p?))
+                            .and_then(|(s, _)| s.drag.as_deref()?.strip_prefix("tile:").map(str::to_owned));
+                        let mut order = self.st.cfg.bar.tiles.clone();
+                        if let Some(to) = under.and_then(|u| order.iter().position(|t| *t == u)) {
+                            if order.iter().any(|t| t == key) {
+                                order.retain(|t| t != key);
+                                order.insert(to.min(order.len()), key.to_owned());
+                                self.set(move |c| c.bar.tiles = order.clone());
+                                self.dirty |= topic::VIEW;
+                            }
                         }
                         return;
                     }
