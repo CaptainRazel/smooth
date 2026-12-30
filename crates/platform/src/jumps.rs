@@ -329,15 +329,48 @@ pub fn link_target(path: &str) -> Option<String> {
     }
 }
 
-/// Shows one window alone, as the taskbar does while the pointer is on its preview; nothing puts all back.
-/// This is a function of the window manager that Windows does not document, found by its number.
-pub fn peek(window: Option<isize>, caller: isize) {
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-    type Peek = unsafe extern "system" fn(i32, isize, isize, u32, usize) -> i32;
+/// The window being looked at: itself, whether it was minimized, and the one it lay under.
+static PEEKED: std::sync::Mutex<Option<(isize, bool, isize)>> = std::sync::Mutex::new(None);
+
+/// Shows a window for as long as the pointer is on its preview, without giving it the keyboard; nothing puts it
+/// back where it was. Only documented window calls, none of which wait for the other program.
+pub fn peek(window: Option<isize>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let Ok(mut peeked) = PEEKED.lock() else { return };
+    let quiet = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    let top = |h: HWND| unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
     unsafe {
-        let Ok(library) = LoadLibraryW(windows::core::w!("dwmapi.dll")) else { return };
-        let Some(found) = GetProcAddress(library, windows::core::PCSTR(113 as *const u8)) else { return };
-        let call: Peek = std::mem::transmute(found);
-        call(i32::from(window.is_some()), window.unwrap_or(0), caller, 3, 0x3244);
+        if let Some((old, minimized, under)) = peeked.take() {
+            let h = HWND(old as *mut _);
+            if minimized {
+                let _ = ShowWindowAsync(h, SW_SHOWMINNOACTIVE);
+            } else if under != 0 {
+                let _ = SetWindowPos(h, Some(HWND(under as *mut _)), 0, 0, 0, 0, quiet);
+            }
+        }
+        let Some(new) = window else { return };
+        let h = HWND(new as *mut _);
+        let minimized = IsIconic(h).as_bool();
+        let mut under = GetWindow(h, GW_HWNDPREV).ok();
+        while let Some(u) = under.filter(|u| !IsWindowVisible(*u).as_bool() || top(*u)) {
+            under = GetWindow(u, GW_HWNDPREV).ok();
+        }
+        if minimized {
+            let _ = ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+        }
+        // Over the others: on top for a moment, then an ordinary window again.
+        if !top(h) {
+            let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, quiet);
+            let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, quiet);
+        }
+        *peeked = Some((new, minimized, under.map_or(0, |u| u.0 as isize)));
+    }
+}
+
+/// The window looked at was chosen: it stays.
+pub fn keep() {
+    if let Ok(mut peeked) = PEEKED.lock() {
+        *peeked = None;
     }
 }
