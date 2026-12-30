@@ -108,7 +108,7 @@ fn height(st: &State, id: &str) -> f32 {
         }
         "media" => {
             if st.track.is_some() {
-                136.0
+                146.0
             } else {
                 0.0
             }

@@ -172,6 +172,7 @@ pub(super) fn media_card(ui: &mut Ui, r: Rect, switch: bool) {
         s.detail = t.title.clone();
     }
     let loud = a.cut_bottom(18.0);
+    a.cut_bottom(10.0);
     if let Some(v) = st.player_volume {
         let mut row = rect(loud.x, loud.y + 2.0, loud.w, 14.0);
         ui.p.icon('\u{E767}', row.cut_left(16.0), 11.0, c.dim);
@@ -187,7 +188,7 @@ pub(super) fn media_card(ui: &mut Ui, r: Rect, switch: bool) {
         s.glow = None;
         s.value = v;
     }
-    let mut keys = a.cut_bottom(32.0);
+    let keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
         // The times stand at the two ends of the line.
