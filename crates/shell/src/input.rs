@@ -44,6 +44,8 @@ pub enum Grab {
 }
 
 /// Pointer travel that turns a click into a drag.
+/// The height of the player's card.
+const CARD: f32 = 146.0;
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
@@ -498,6 +500,14 @@ impl App {
         let monitor = self.screens[n].m.id;
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
+        // A click on the preview being looked at keeps that window; anything else puts it back.
+        let chosen = self.st.peek.is_some_and(|peeked| {
+            self.hover.and_then(|(_, s, p)| self.screens.iter().find_map(|x| x.spot(s, p?))).is_some_and(|(s, _)| matches!(s.act, Act::Window(w) if w == peeked))
+        });
+        if chosen {
+            smooth_platform::jumps::keep();
+            self.st.peek = None;
+        }
         self.set_peek(None, 0);
         if self.shown.icon.take().is_some() {
             self.dirty |= topic::VIEW;
@@ -532,14 +542,13 @@ impl App {
                         let under = hit
                             .and_then(|(s, p)| self.screens[n].spot(s, p?))
                             .and_then(|(s, _)| s.drag.as_deref()?.strip_prefix("tile:").map(str::to_owned));
-                        let mut order = self.st.cfg.bar.tiles.clone();
-                        if let Some(to) = under.and_then(|u| order.iter().position(|t| *t == u)) {
-                            if order.iter().any(|t| t == key) {
-                                order.retain(|t| t != key);
-                                order.insert(to.min(order.len()), key.to_owned());
-                                self.set(move |c| c.bar.tiles = order.clone());
-                                self.dirty |= topic::VIEW;
-                            }
+                        let mut order = self.st.cfg.bar.menu.clone();
+                        let at = |order: &[String], id: &str| order.iter().position(|t| t.split(':').next() == Some(id));
+                        if let (Some(from), Some(to)) = (at(&order, key), under.and_then(|u| at(&order, &u))) {
+                            let entry = order.remove(from);
+                            order.insert(to.min(order.len()), entry);
+                            self.set(move |c| c.bar.menu = order.clone());
+                            self.dirty |= topic::VIEW;
                         }
                         return;
                     }
@@ -795,6 +804,24 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        // The player's card in a panel: anywhere on it turns that player, as on the bubble.
+        let on_card = self.screens[n].surface(slot).and_then(|s| {
+            if matches!(s.what, What::Quick(Quick::Player)) {
+                return self.st.track.as_ref().map(|t| t.app.clone());
+            }
+            let inside = y - s.rect.y;
+            s.page.out.spots.iter().find_map(|p| match &p.act {
+                // The card reaches from well above its volume line to just below it.
+                Act::Slide(Slide::Player(app)) if inside >= p.r.bottom() + 12.0 - CARD && inside <= p.r.bottom() + 12.0 => Some(app.clone()),
+                _ => None,
+            })
+        });
+        if let Some(app) = on_card {
+            if self.app_volume(&app, delta) {
+                self.dirty |= topic::VIEW;
+                return;
+            }
+        }
         // Over the player in the middle, or a playing app's icon, only that app gets louder or quieter.
         let app = match self.screens[n].surface(slot).map(|s| &s.what) {
             Some(What::Island(Island::Pill)) if matches!(self.st.pill(), Pill::Media) || self.st.volume_of.is_some() => self.st.track.as_ref().map(|t| t.app.clone()),

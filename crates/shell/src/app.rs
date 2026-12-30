@@ -1737,7 +1737,8 @@ impl App {
     pub fn set_peek(&mut self, window: Option<isize>, caller: isize) {
         if self.st.peek != window {
             self.st.peek = window;
-            smooth_platform::jumps::peek(window, caller);
+            let _ = caller;
+            smooth_platform::jumps::peek(window);
         }
     }
     fn read_player_volume(&mut self) {
