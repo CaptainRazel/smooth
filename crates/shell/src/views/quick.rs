@@ -305,7 +305,8 @@ fn parts(st: &State) -> Vec<Part> {
         .iter()
         .filter_map(|e| {
             let mut e = e.split(':');
-            let id = IDS.iter().copied().find(|i| Some(*i) == e.next())?;
+            let name = e.next();
+            let id = IDS.iter().copied().find(|i| Some(*i) == name)?;
             Some((id, if id == "sliders" { 4 } else if e.next() == Some("wide") { 2 } else { 1 }))
         })
         .collect();
