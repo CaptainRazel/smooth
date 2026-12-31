@@ -1,0 +1,921 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index 7a0c139..d2ebff7 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -470,6 +470,14 @@ pub struct Look {
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct Bar {
++    /// The blocks of what the middle bubble opens, in their order.
++    pub hub: Vec<String>,
++    /// Games added as programs; shortcuts are copied into the games folder instead.
++    pub games: Vec<String>,
++    pub game_order: Vec<String>,
++    /// Size of the game icons: 0 small, 1 medium, 2 large.
++    pub game_size: u8,
++    pub playtime: bool,
+     pub edge: Edge,
+     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
+     pub order: Vec<Island>,
+@@ -1130,6 +1138,11 @@ impl Default for Bar {
+     fn default() -> Self {
+         use Island::*;
+         Self {
++            hub: ["games", "media", "devices", "folders"].map(String::from).to_vec(),
++            games: vec![],
++            game_order: vec![],
++            game_size: 1,
++            playtime: true,
+             edge: Edge::Bottom,
+             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+             left: vec![],
+diff --git a/crates/platform/src/games.rs b/crates/platform/src/games.rs
+new file mode 100644
+index 0000000..d041894
+--- /dev/null
++++ b/crates/platform/src/games.rs
+@@ -0,0 +1,31 @@
++//! What the games panel asks of Windows: where a shortcut leads, and the pictures inside files.
++
++use crate::image::{self, Pixels};
++use windows::core::{Interface, HSTRING};
++use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
++use windows::Win32::UI::Shell::{IShellLinkW, SHDefExtractIconW, ShellLink};
++use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
++
++/// One of the icons inside a program or icon file.
++pub fn icon_at(path: &str, index: i32, px: i32) -> Option<Pixels> {
++    unsafe {
++        let mut h = HICON::default();
++        SHDefExtractIconW(&HSTRING::from(path), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
++        let p = image::from_hicon(h);
++        let _ = DestroyIcon(h);
++        p
++    }
++}
++
++/// The program a shortcut starts.
++pub fn link_target(path: &str) -> Option<String> {
++    unsafe {
++        let file: IPersistFile = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
++        file.Load(&HSTRING::from(path), STGM_READ).ok()?;
++        let link: IShellLinkW = file.cast().ok()?;
++        let mut out = [0u16; 1024];
++        link.GetPath(&mut out, std::ptr::null_mut(), 0).ok()?;
++        let end = out.iter().position(|c| *c == 0).unwrap_or(out.len());
++        Some(String::from_utf16_lossy(&out[..end])).filter(|p| !p.is_empty())
++    }
++}
+diff --git a/crates/platform/src/lib.rs b/crates/platform/src/lib.rs
+index 04026bb..de453f4 100644
+--- a/crates/platform/src/lib.rs
++++ b/crates/platform/src/lib.rs
+@@ -12,6 +12,7 @@ pub mod clipboard;
+ pub mod copilot;
+ mod counters;
+ pub mod desks;
++pub mod games;
+ pub mod downloads;
+ pub mod drives;
+ pub mod files;
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 771859b..0d90e8a 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -660,6 +660,43 @@ impl App {
+                     util::run(&own.unwrap_or_else(|| util::system(r"WindowsPowerShell\v1.0\powershell.exe")), "", admin);
+                 });
+             }
++            Act::HubEdit => {
++                self.st.hub_edit ^= true;
++                self.dirty |= topic::VIEW;
++            }
++            Act::GameAdd => {
++                self.expect();
++                self.close(false);
++                jobs::choose_game(&self.link);
++            }
++            Act::GameRemove(path) => {
++                // Only Smooth's own copy of a shortcut is deleted, never the game or an original.
++                let file = std::path::PathBuf::from(&path);
++                if file.parent() == Some(crate::views::hub::games_folder().as_path()) {
++                    let _ = std::fs::remove_file(&file);
++                } else {
++                    self.set(move |c| c.bar.games.retain(|g| *g != path));
++                }
++                self.read_hub();
++                self.dirty |= topic::VIEW;
++            }
++            Act::Play(path) => {
++                self.expect();
++                self.close(false);
++                util::thread("start a game", move || {
++                    util::open(&path);
++                });
++            }
++            Act::Battery(name, place) => {
++                let menu = place == 0;
++                // With BatteryHub's tray icons, click the device's own. Otherwise ask its window.
++                let start: String = name.chars().take(20).collect();
++                let icon = (!start.is_empty()).then(|| self.st.tray.iter().position(|t| t.tip.contains(&start))).flatten();
++                match icon {
++                    Some(i) => self.tray_icon(i, at, if menu { tray::Click::Right } else { tray::Click::Left }),
++                    None => jobs::battery_hub(place),
++                }
++            }
+             Act::Url(u) => {
+                 self.expect();
+                 self.close(false);
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index e4a0142..6375a04 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -473,6 +473,7 @@ impl App {
+             let link = link.clone();
+             store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
+         };
++        jobs::wireless(&link);
+         let mut a = App {
+             gfx,
+             st,
+@@ -896,6 +897,7 @@ impl App {
+         match t {
+             Tick::StartGroup => self.arm_start_group(),
+             Tick::Minute => {
++                self.count_play();
+                 let was = std::mem::replace(&mut self.st.now, util::local_now());
+                 let was_day = was.div_euclid(86_400);
+                 self.remind(was);
+@@ -1932,6 +1934,29 @@ impl App {
+                 st.wallpapers = v;
+                 self.dirty |= topic::WALL;
+             }
++            Msg::Wireless(v) => {
++                st.wireless = v;
++                self.dirty |= topic::POWER;
++            }
++            Msg::Game(chosen) => {
++                for path in chosen {
++                    let from = std::path::Path::new(&path);
++                    if from.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
++                        self.set(move |c| {
++                            if !c.bar.games.contains(&path) {
++                                c.bar.games.push(path.clone());
++                            }
++                        });
++                    } else if let Some(name) = from.file_name() {
++                        // A copy of its own, so that the one on the desktop can go.
++                        let folder = crate::views::hub::games_folder();
++                        let _ = std::fs::create_dir_all(&folder);
++                        let _ = std::fs::copy(from, folder.join(name));
++                    }
++                }
++                self.read_hub();
++                self.dirty |= topic::VIEW;
++            }
+             Msg::ChosenIcon(id, path) => self.set(move |c| {
+                 c.bar.icons.insert(id.clone(), path.clone());
+                 if id == crate::views::bar::START {
+@@ -2802,6 +2827,10 @@ impl App {
+                 self.st.now = util::local_now();
+             }
+             What::Quick(q) => {
++                if *q == Quick::Hub {
++                    self.st.hub_edit = false;
++                    self.read_hub();
++                }
+                 let _ = self.to.power.send(power::Pick::Refresh);
+                 let _ = self.to.light.send(power::Cmd::Refresh);
+                 match q {
+@@ -2972,9 +3001,31 @@ impl App {
+             }
+         }
+     }
++    /// What the middle bubble's panel shows from the disk, read when it opens.
++    pub fn read_hub(&mut self) {
++        self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
++        self.st.launched = self.st.games.iter().filter(|g| crate::play::launcher(&g.1)).map(|g| g.1.clone()).collect();
++        self.st.shots = crate::views::hub::screenshots();
++        self.st.downloads = crate::views::hub::downloads();
++    }
++    /// A minute more for every game that is running.
++    fn count_play(&mut self) {
++        let programs: Vec<&str> = self.st.wins.iter().map(|w| w.exe.as_str()).collect();
++        let mut more = false;
++        for (_, path) in crate::views::hub::games(&self.st.cfg.bar.games, &[]) {
++            if !crate::play::launcher(&path) && crate::play::running(&path, &programs) {
++                *self.st.played.entry(path).or_default() += 1;
++                more = true;
++            }
++        }
++        if more {
++            crate::play::save(&self.st.played);
++            self.dirty |= topic::VIEW;
++        }
++    }
+     /// Whether this is already open, in any of its variants.
+     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
+-        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)))))
++        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if (*a == Quick::Hub) == (*b == Quick::Hub))))
+     }
+ 
+     // Things that happen to the user.
+diff --git a/crates/shell/src/icons.rs b/crates/shell/src/icons.rs
+index 275e02e..eaad68e 100644
+--- a/crates/shell/src/icons.rs
++++ b/crates/shell/src/icons.rs
+@@ -35,6 +35,19 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+     if let Some(p) = key.strip_prefix(FACE) {
+         return image::load(p, 128).ok();
+     }
++    // A web shortcut (Steam, Epic) says itself where its picture is.
++    if key.to_lowercase().ends_with(".url") {
++        if let Ok(text) = std::fs::read(key) {
++            let text = String::from_utf8_lossy(&text);
++            let value = |name: &str| text.lines().find_map(|l| l.trim().strip_prefix(name));
++            if let Some(file) = value("IconFile=") {
++                let index = value("IconIndex=").and_then(|n| n.parse().ok()).unwrap_or(0);
++                if let Some(p) = smooth_platform::games::icon_at(file, index, 64) {
++                    return Some(p);
++                }
++            }
++        }
++    }
+     if key.starts_with("tray:") || key.is_empty() {
+         return None;
+     }
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index 8cf3f29..9058123 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -801,6 +801,23 @@ impl App {
+                 self.feel(n, slot, place, None);
+                 let hit = self.screens[n].hit(&self.st, x, y);
+                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
++                // A game let go over another takes its place.
++                if let Some(key) = spot.drag.as_deref().and_then(|d| d.strip_prefix("game:")) {
++                    let hit = self.screens[n].hit(&self.st, x, y);
++                    if button == Button::Left && hit != Some((slot, Some(place))) {
++                        let under = hit
++                            .and_then(|(s, p)| self.screens[n].spot(s, p?))
++                            .and_then(|(s, _)| s.drag.as_deref()?.strip_prefix("game:").map(str::to_owned));
++                        let mut order: Vec<String> = self.st.games.iter().map(|g| g.1.clone()).collect();
++                        if let Some(to) = under.and_then(|u| order.iter().position(|p| *p == u)) {
++                            order.retain(|p| p != key);
++                            order.insert(to.min(order.len()), key.to_owned());
++                            self.st.games.sort_by_key(|g| order.iter().position(|p| *p == g.1));
++                            self.set(move |c| c.bar.game_order = order.clone());
++                        }
++                        return;
++                    }
++                }
+                 // The page may have changed in the meantime; then this is a different button.
+                 if hit != Some((slot, Some(place))) || spot.label != label || window_of(&spot.act) != window {
+                     return;
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index 199e745..8183342 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -126,6 +126,8 @@ pub enum Msg {
+     DesktopChanged,
+     Wallpapers(Vec<String>),
+     ChosenIcon(String, String),
++    Game(Vec<String>),
++    Wireless(Vec<(String, u8, bool, String)>),
+     /// The drives that can be pulled out.
+     Drives(Vec<os::drives::Drive>),
+     /// Whether that one may be pulled out now.
+@@ -907,3 +909,57 @@ mod tests {
+         assert_eq!(text, "c");
+     }
+ }
++
++/// Follows the status file that BatteryHub writes.
++pub fn wireless(link: &Link) {
++    let link = link.clone();
++    std::thread::spawn(move || {
++        let Ok(dir) = std::env::var("LOCALAPPDATA") else { return };
++        let path = std::path::Path::new(&dir).join("WirelessBattery").join("status.json");
++        let mut last = Vec::new();
++        loop {
++            let now = std::fs::read_to_string(&path).map_or_else(|_| Vec::new(), |s| devices(&s));
++            if now != last {
++                last = now.clone();
++                link.send(Msg::Wireless(now));
++            }
++            std::thread::sleep(std::time::Duration::from_secs(10));
++        }
++    });
++}
++
++fn devices(text: &str) -> Vec<(String, u8, bool, String)> {
++    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
++    let Some(list) = v["devices"].as_array() else { return Vec::new() };
++    list.iter()
++        .filter(|d| d["connected"].as_bool().unwrap_or(false))
++        .filter_map(|d| {
++            let percent = d["percent"].as_i64().filter(|p| (0..=100).contains(p))?;
++            Some((d["kind"].as_str()?.to_string(), percent as u8, d["charging"].as_bool().unwrap_or(false), d["name"].as_str().unwrap_or_default().to_string()))
++        })
++        .collect()
++}
++
++/// Asks BatteryHub for the history of the device at `place`, or for its menu at 0.
++pub fn battery_hub(place: usize) {
++    use windows::Win32::Foundation::{LPARAM, WPARAM};
++    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, WM_APP};
++    unsafe {
++        let Ok(window) = FindWindowW(windows::core::w!("WirelessBatteryWnd"), None) else { return };
++        let mut process = 0;
++        GetWindowThreadProcessId(window, Some(&mut process));
++        let _ = AllowSetForegroundWindow(process);
++        // The message BatteryHub's own taskbar strip sends on a click.
++        let _ = PostMessageW(Some(window), WM_APP + 3, WPARAM(place), LPARAM(0));
++    }
++}
++
++pub fn choose_game(link: &Link) {
++    let link = link.clone();
++    std::thread::spawn(move || {
++        let chosen = crate::pick::games();
++        if !chosen.is_empty() {
++            link.send(Msg::Game(chosen));
++        }
++    });
++}
+diff --git a/crates/shell/src/main.rs b/crates/shell/src/main.rs
+index e8ee0ed..133c66a 100644
+--- a/crates/shell/src/main.rs
++++ b/crates/shell/src/main.rs
+@@ -12,6 +12,7 @@ mod jobs;
+ mod layout;
+ mod overlay;
+ mod pick;
++mod play;
+ mod render;
+ mod search;
+ mod start;
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index c4e9e15..288a089 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -72,6 +72,7 @@ pub fn floats(st: &State, w: &What) -> bool {
+ pub fn panel_owner(w: &What) -> Option<Island> {
+     match w {
+         What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
++        What::Quick(Quick::Hub) => Some(Island::Pill),
+         What::Quick(_) => Some(Island::Status),
+         _ => layout::widget_owner(w),
+     }
+diff --git a/crates/shell/src/pick.rs b/crates/shell/src/pick.rs
+index ab8033e..e3844cd 100644
+--- a/crates/shell/src/pick.rs
++++ b/crates/shell/src/pick.rs
+@@ -132,3 +132,19 @@ pub fn colour(link: &Link) {
+         STATE.store(IDLE, SeqCst);
+     });
+ }
++
++/// Games: programs or shortcuts, kept as the shortcuts they are and not what they point to. Blocks.
++pub fn games() -> Vec<String> {
++    let chosen = || unsafe {
++        CoUninitialize();
++        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
++        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
++        let name = HSTRING::from(tr("Game"));
++        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.lnk;*.url;*.exe") }]).ok()?;
++        d.SetOptions(d.GetOptions().ok()? | FOS_NODEREFERENCELINKS | FOS_ALLOWMULTISELECT).ok()?;
++        d.Show(None).ok()?;
++        let all = d.GetResults().ok()?;
++        Some((0..all.GetCount().ok()?).filter_map(|i| all.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)).collect::<Vec<_>>())
++    };
++    chosen().unwrap_or_default()
++}
+diff --git a/crates/shell/src/play.rs b/crates/shell/src/play.rs
+new file mode 100644
+index 0000000..394cb3b
+--- /dev/null
++++ b/crates/shell/src/play.rs
+@@ -0,0 +1,56 @@
++//! How long each game has been running, counted a minute at a time and kept in a file of its own.
++
++use std::collections::HashMap;
++
++fn file() -> std::path::PathBuf {
++    smooth_platform::util::data_dir().join("playtime.json")
++}
++
++pub fn load() -> HashMap<String, u32> {
++    std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
++}
++
++pub fn save(minutes: &HashMap<String, u32>) {
++    if let Ok(text) = serde_json::to_string(minutes) {
++        let _ = std::fs::write(file(), text);
++    }
++}
++
++/// The number Steam knows a game by, from its web shortcut.
++pub fn steam_id(path: &str) -> Option<String> {
++    if !path.to_lowercase().ends_with(".url") {
++        return None;
++    }
++    let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
++    let id = text.lines().find_map(|l| l.trim().strip_prefix("URL=steam://rungameid/"))?;
++    Some(id.trim().to_owned()).filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
++}
++
++/// Whether the game is running: Steam says so itself, and others are known by their open window.
++/// Games of a shop's launcher keep their own time, so they are neither counted nor given one.
++pub fn launcher(path: &str) -> bool {
++    // A web shortcut always goes through a launcher.
++    if path.to_lowercase().ends_with(".url") {
++        return true;
++    }
++    let target = if path.to_lowercase().ends_with(".lnk") { smooth_platform::games::link_target(path).unwrap_or_default() } else { path.to_owned() };
++    let target = target.to_lowercase();
++    // A shortcut that starts no program of its own belongs to a shop.
++    target.is_empty()
++        || [r"\steamapps\", r"\steam\", r"\epic games\", r"\ubisoft", r"\rockstar games\", r"\riot games\", r"\gog galaxy\", r"\ea games\", r"\electronic arts\", r"\battle.net\", r"\xboxgames\", r"\windowsapps\"]
++            .iter()
++            .any(|shop| target.contains(shop))
++}
++
++pub fn running(path: &str, programs: &[&str]) -> bool {
++    let target = if path.to_lowercase().ends_with(".lnk") { smooth_platform::games::link_target(path) } else { Some(path.to_owned()) };
++    target.is_some_and(|t| programs.iter().any(|p| p.eq_ignore_ascii_case(&t)))
++}
++
++pub fn words(minutes: u32) -> String {
++    if minutes < 60 {
++        format!("{minutes} min")
++    } else {
++        format!("{:.1} h", f64::from(minutes) / 60.0)
++    }
++}
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 3bfa57a..af8ee22 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -70,6 +70,8 @@ pub enum Quick {
+     Vpn,
+     Sound,
+     Power,
++    /// What the middle bubble opens.
++    Hub,
+ }
+ 
+ #[derive(Clone, Debug, PartialEq)]
+@@ -84,6 +86,8 @@ pub enum Menu {
+     /// Asks first: many uninstallers do not.
+     Uninstall(String),
+     File(String),
++    /// What a right click on a game offers.
++    Game(String),
+     Bar,
+     /// The tools of Windows, as under Win+X.
+     System,
+@@ -385,6 +389,13 @@ pub enum Act {
+     /// The weather is to be that of where the computer is.
+     Here,
+     Set(Change),
++    HubEdit,
++    GameAdd,
++    GameRemove(String),
++    /// A shortcut from the games list.
++    Play(String),
++    /// BatteryHub: a device by name, and its place from 1; place 0 asks for the menu.
++    Battery(String, usize),
+     Autostart(bool),
+     /// Copy this program to the user's programs and go on from there.
+     Install,
+@@ -750,6 +761,15 @@ pub struct State {
+     pub field: Option<Field>,
+     pub results: Vec<Hit>,
+     pub start_folder: Option<u32>,
++    pub hub_edit: bool,
++    pub games: Vec<(String, String)>,
++    /// The games that belong to a launcher.
++    pub launched: std::collections::HashSet<String>,
++    pub played: std::collections::HashMap<String, u32>,
++    pub shots: Vec<String>,
++    pub downloads: Vec<String>,
++    /// Wireless devices as BatteryHub reads them: kind, percent, charging, name.
++    pub wireless: Vec<(String, u8, bool, String)>,
+     /// The folders that are open in the list of all apps.
+     pub open_folders: std::collections::BTreeSet<String>,
+     pub pin_drag: Option<smooth_core::start::Drag>,
+@@ -947,6 +967,13 @@ impl State {
+             field: None,
+             results: vec![],
+             start_folder: None,
++            hub_edit: false,
++            games: Vec::new(),
++            launched: Default::default(),
++            played: crate::play::load(),
++            shots: Vec::new(),
++            downloads: Vec::new(),
++            wireless: Vec::new(),
+             open_folders: Default::default(),
+             pin_drag: None,
+             clips: vec![],
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index ee579e0..109d690 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -248,7 +248,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
+             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
+             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
+             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(if st.cfg.pill.player { What::Player } else { What::Home })),
+-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
++            _ => (tr("Home").to_string(), Act::Toggle(What::Quick(Quick::Hub))),
+         }),
+         Island::Memory => w("Memory"),
+         Island::Cpu => w("Processor"),
+diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
+index d4e917d..6aed247 100644
+--- a/crates/shell/src/views/home.rs
++++ b/crates/shell/src/views/home.rs
+@@ -252,7 +252,7 @@ pub fn player_name(st: &State, source: &str) -> String {
+     }
+ }
+ 
+-fn media(ui: &mut Ui, r: Rect) {
++pub(super) fn media(ui: &mut Ui, r: Rect) {
+     let (st, c) = (ui.st, ui.c);
+     let Some(t) = &st.track else { return };
+     let tint = music_color(st);
+diff --git a/crates/shell/src/views/hub.rs b/crates/shell/src/views/hub.rs
+new file mode 100644
+index 0000000..3371173
+--- /dev/null
++++ b/crates/shell/src/views/hub.rs
+@@ -0,0 +1,291 @@
++//! What the middle bubble opens: blocks that can be added, taken away and put in any order.
++
++use super::Ctx;
++use crate::state::*;
++use crate::ui::*;
++use smooth_core::i18n::tr;
++use smooth_core::{rect, Rect};
++use std::rc::Rc;
++
++const W: f32 = 400.0;
++const PAD: f32 = 16.0;
++const HEAD: f32 = 36.0;
++const GAP: f32 = 10.0;
++
++/// Icon, row height and games in a row, for the chosen size.
++fn grid(st: &State) -> (f32, f32, usize) {
++    let (icon, cols) = match st.cfg.bar.game_size {
++        0 => (32.0, 5),
++        2 => (64.0, 3),
++        _ => (48.0, 4),
++    };
++    (icon, icon + 34.0 + if st.cfg.bar.playtime { 14.0 } else { 0.0 }, cols)
++}
++const SHOT: f32 = 76.0;
++
++/// The newest files of a folder.
++fn newest(folder: std::path::PathBuf, pictures: bool, most: usize) -> Vec<String> {
++    let mut all: Vec<_> = std::fs::read_dir(folder)
++        .into_iter()
++        .flatten()
++        .flatten()
++        .filter_map(|f| {
++            let meta = f.metadata().ok()?;
++            let p = f.path();
++            let end = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
++            // Not what is still being downloaded, nor the folder's own settings.
++            let wanted = if pictures { ["png", "jpg", "jpeg"].contains(&end.as_str()) } else { !["ini", "tmp", "crdownload", "part"].contains(&end.as_str()) };
++            (meta.is_file() && wanted).then(|| Some((meta.modified().ok()?, p.to_string_lossy().into_owned())))?
++        })
++        .collect();
++    all.sort_by_key(|f| std::cmp::Reverse(f.0));
++    all.into_iter().take(most).map(|f| f.1).collect()
++}
++
++/// Where Win + Shift + S and Win + PrtScn save, also when OneDrive keeps the pictures.
++pub fn screenshots() -> Vec<String> {
++    let folders = [("USERPROFILE", r"Pictures\Screenshots"), ("OneDrive", r"Pictures\Screenshots")];
++    let mut all: Vec<_> = folders.iter().filter_map(|(v, under)| Some(std::path::Path::new(&std::env::var_os(v)?).join(under))).flat_map(|f| newest(f, true, 6)).collect();
++    all.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok()));
++    all.truncate(6);
++    all
++}
++
++pub fn downloads() -> Vec<String> {
++    std::env::var_os("USERPROFILE").map(|home| newest(std::path::Path::new(&home).join("Downloads"), false, 5)).unwrap_or_default()
++}
++
++const ALL: [&str; 6] = ["games", "media", "devices", "folders", "screenshots", "downloads"];
++
++fn name(id: &str) -> &'static str {
++    match id {
++        "games" => tr("Games"),
++        "media" => tr("Now playing"),
++        "devices" => tr("Device batteries"),
++        "screenshots" => tr("Recent screenshots"),
++        "downloads" => tr("Recent downloads"),
++        _ => tr("Quick folders"),
++    }
++}
++
++/// Where shortcuts for the games go.
++pub fn games_folder() -> std::path::PathBuf {
++    smooth_platform::util::data_dir().join("Games")
++}
++
++/// The shortcuts in the games folder: name and path.
++pub fn games(programs: &[String], order: &[String]) -> Vec<(String, String)> {
++    let mut all: Vec<_> = std::fs::read_dir(games_folder())
++        .into_iter()
++        .flatten()
++        .flatten()
++        .map(|f| f.path())
++        .chain(programs.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()))
++        .filter(|p| p.extension().is_some_and(|e| ["lnk", "url", "exe"].iter().any(|x| e.eq_ignore_ascii_case(x))))
++        .filter_map(|p| Some((p.file_stem()?.to_string_lossy().into_owned(), p.to_string_lossy().into_owned())))
++        .take(24)
++        .collect();
++    // As they were put, and the ones never moved after those by name.
++    all.sort_by_key(|g| (order.iter().position(|p| *p == g.1).unwrap_or(usize::MAX), g.0.to_lowercase()));
++    all
++}
++
++/// The blocks of the clock's panel (`home`) or of the middle bubble's.
++fn blocks(st: &State) -> Vec<&'static str> {
++    st.cfg.bar.hub.iter().filter_map(|b| ALL.iter().copied().find(|a| a == b)).collect()
++}
++
++fn height(st: &State, id: &str) -> f32 {
++    match id {
++        "games" => {
++            let (_, tall, cols) = grid(st);
++            let rows = st.games.len().div_ceil(cols);
++            24.0 + if rows == 0 { 62.0 } else { rows as f32 * tall } + 34.0
++        }
++        "media" => {
++            if st.track.is_some() {
++                146.0
++            } else {
++                52.0
++            }
++        }
++        "devices" => {
++            if st.wireless.is_empty() {
++                0.0
++            } else {
++                24.0 + st.wireless.len() as f32 * 30.0
++            }
++        }
++        "screenshots" => 24.0 + if st.shots.len() > 3 { 2.0 * SHOT } else { SHOT },
++        "downloads" => 24.0 + st.downloads.len().max(1) as f32 * 30.0,
++        _ => 24.0 + 34.0,
++    }
++}
++
++const EDIT_ROW: f32 = 40.0;
++
++pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
++    let y = PAD * 2.0 + HEAD + if st.hub_edit {
++        // The blocks, then the two choices for the games.
++        (ALL.len() + 2) as f32 * EDIT_ROW
++    } else {
++        blocks(st).iter().map(|b| height(st, b)).filter(|h| *h > 0.0).map(|h| h + GAP).sum()
++    };
++    (W, y.min(ctx.h - 24.0))
++}
++
++fn set(change: impl Fn(&mut Vec<String>) + 'static) -> Act {
++    Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| change(&mut c.bar.hub)))
++}
++
++fn edit(ui: &mut Ui, mut a: Rect) {
++    let (st, c) = (ui.st, ui.c);
++    let on = blocks(st);
++    let off = ALL.iter().copied().filter(|b| !on.contains(b));
++    for (n, id) in on.iter().copied().chain(off).enumerate() {
++        let mut row = a.cut_top(EDIT_ROW).inset(0.0, 3.0);
++        let shown = on.contains(&id);
++        ui.p.fill(row, 8.0, c.track);
++        row.cut_left(12.0);
++        let end = row.cut_right(40.0).center(30.0, 30.0);
++        if shown {
++            ui.icon_button(end, g::CLOSE, tr("Remove"), set(move |h| h.retain(|b| b != id)));
++            let down = row.cut_right(34.0).center(30.0, 30.0);
++            let up = row.cut_right(34.0).center(30.0, 30.0);
++            if n > 0 {
++                ui.icon_button(up, '\u{E70E}', tr("Move up"), set(move |h| swap(h, id, -1)));
++            }
++            if n + 1 < on.len() {
++                ui.icon_button(down, '\u{E70D}', tr("Move down"), set(move |h| swap(h, id, 1)));
++            }
++        } else {
++            ui.icon_button(end, g::ADD, tr("Add"), set(move |h| h.push(id.to_owned())));
++        }
++        ui.text(name(id), row, 13.0, 600, if shown { c.text } else { c.dim });
++    }
++    let size = st.cfg.bar.game_size;
++    let words = match size {
++        0 => tr("Small"),
++        2 => tr("Large"),
++        _ => tr("Medium"),
++    };
++    for (label, value, act) in [
++        (tr("Game icon size"), words, Act::Set(Rc::new(|c| c.bar.game_size = (c.bar.game_size + 1) % 3))),
++        (tr("Show playtime"), if st.cfg.bar.playtime { tr("On") } else { tr("Off") }, Act::Set(Rc::new(|c| c.bar.playtime ^= true))),
++    ] {
++        let mut row = a.cut_top(EDIT_ROW).inset(0.0, 3.0);
++        ui.p.fill(row, 8.0, c.track);
++        row.cut_left(12.0);
++        ui.button(row.cut_right(92.0).inset(5.0, 3.0), None, value, Kind::Normal, act);
++        ui.text(label, row, 13.0, 600, c.text);
++    }
++}
++
++fn swap(h: &mut [String], id: &str, by: isize) {
++    if let Some(i) = h.iter().position(|b| b == id) {
++        if let Some(j) = i.checked_add_signed(by).filter(|j| *j < h.len()) {
++            h.swap(i, j);
++        }
++    }
++}
++
++pub fn draw(ui: &mut Ui) {
++    let (st, c) = (ui.st, ui.c);
++    let mut a = ui.p.area().inset(PAD, PAD);
++    let mut head = a.cut_top(HEAD);
++    let pencil = head.cut_right(34.0).center(30.0, 30.0);
++    ui.icon_button(pencil, if st.hub_edit { '\u{E73E}' } else { '\u{E70F}' }, if st.hub_edit { tr("Done") } else { tr("Edit") }, Act::HubEdit);
++    ui.text(&super::bar::greeting(st), head, 15.0, 600, c.text);
++    if st.hub_edit {
++        return edit(ui, a);
++    }
++    for id in blocks(st) {
++        let h = height(st, id);
++        if h <= 0.0 {
++            continue;
++        }
++        let mut r = a.cut_top(h);
++        a.cut_top(GAP);
++        match id {
++            "media" => {
++                if st.track.is_some() {
++                    super::home::media(ui, r);
++                } else {
++                    ui.p.fill(r, 12.0, c.track);
++                    ui.center(tr("Nothing is playing"), r, 12.5, 400, c.dim);
++                }
++            }
++            "screenshots" => {
++                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
++                if st.shots.is_empty() {
++                    ui.center(tr("Screenshots you take show up here"), r, 12.5, 400, c.dim);
++                }
++                for (row, chunk) in st.shots.chunks(3).enumerate() {
++                    for (cell, path) in rect(r.x, r.y + row as f32 * SHOT, r.w, SHOT - 6.0).columns(3, 6.0).into_iter().zip(chunk) {
++                        ui.spot(cell, tr("Screenshot"), 8.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
++                        ui.picture(&IconRef::File(format!("preview:{path}")), cell.inset(2.0, 2.0));
++                    }
++                }
++            }
++            "downloads" => {
++                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
++                if st.downloads.is_empty() {
++                    ui.center(tr("Nothing downloaded"), r, 12.5, 400, c.dim);
++                }
++                for path in &st.downloads {
++                    let mut row = r.cut_top(30.0);
++                    let title = std::path::Path::new(path).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
++                    ui.spot(row, &title, 8.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
++                    ui.picture(&IconRef::File(format!("type:{path}")), row.cut_left(28.0).center(18.0, 18.0));
++                    ui.text(&title, row, 12.5, 400, c.text);
++                }
++            }
++            "games" => {
++                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
++                let mut foot = r.cut_bottom(34.0);
++                ui.button(foot.cut_left(140.0).inset(0.0, 3.0), Some(g::ADD), tr("Add game"), Kind::Normal, Act::GameAdd);
++                if st.games.is_empty() {
++                    ui.center(tr("Add your games with the button below"), r, 12.5, 400, c.dim);
++                }
++                let (icon, tall, cols) = grid(st);
++                for (row, chunk) in st.games.chunks(cols).enumerate() {
++                    for (cell, (title, path)) in rect(r.x, r.y + row as f32 * tall, r.w, tall).columns(cols, 6.0).into_iter().zip(chunk) {
++                        let s = ui.spot(cell, title, 10.0, Act::Play(path.clone()));
++                        s.alt = Act::Open(What::Menu(Menu::Game(path.clone())));
++                        s.drag = Some(format!("game:{path}"));
++                        ui.picture(&IconRef::File(path.clone()), rect(cell.cx() - icon / 2.0, cell.y + 4.0, icon, icon));
++                        ui.center(title, rect(cell.x + 2.0, cell.y + icon + 9.0, cell.w - 4.0, 18.0), 11.0, 400, c.text);
++                        if st.cfg.bar.playtime && !st.launched.contains(path) {
++                            let time = st.played.get(path).map_or_else(|| "-".to_string(), |m| crate::play::words(*m));
++                            ui.center(&time, rect(cell.x + 2.0, cell.y + icon + 26.0, cell.w - 4.0, 14.0), 10.0, 400, c.dim);
++                        }
++                    }
++                }
++            }
++            "devices" => {
++                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
++                for (n, (kind, percent, _, device)) in st.wireless.iter().enumerate() {
++                    let mut row = r.cut_top(30.0);
++                    let glyph = match kind.as_str() {
++                        "mouse" => '\u{E962}',
++                        "headset" => '\u{E7F6}',
++                        "keyboard" => '\u{E765}',
++                        "gamepad" => '\u{E7FC}',
++                        _ => '\u{E702}',
++                    };
++                    ui.spot(row, device, 8.0, Act::Battery(device.clone(), n + 1));
++                    ui.p.icon(glyph, row.cut_left(30.0).center(20.0, 20.0), 15.0, c.text);
++                    ui.right(&smooth_core::i18n::percent(*percent), row.cut_right(48.0), 12.5, 600, c.text);
++                    ui.text(device, row, 12.5, 400, c.text);
++                }
++            }
++            _ => {
++                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
++                let folders = [(tr("Downloads"), "shell:Downloads"), (tr("Documents"), "shell:Personal"), (tr("Pictures"), "shell:My Pictures"), (tr("Screenshots"), "shell:::{b7bede81-df94-4682-a7d8-57a52620b86f}")];
++                for (cell, (label, target)) in r.columns(4, 6.0).into_iter().zip(folders) {
++                    ui.button(cell.inset(0.0, 2.0), None, label, Kind::Normal, Act::Url(target.into()));
++                }
++            }
++        }
++    }
++}
+diff --git a/crates/shell/src/views/menu.rs b/crates/shell/src/views/menu.rs
+index 957e5c0..298b224 100644
+--- a/crates/shell/src/views/menu.rs
++++ b/crates/shell/src/views/menu.rs
+@@ -159,6 +159,18 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
+             let lost = says(NOTE, tr("What is not saved in it is lost").into());
+             vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
+         }
++        Menu::Game(path) => {
++            let mut v = vec![i(g::PLAY, tr("Play"), Act::Play(path.clone()))];
++            if let Some(id) = crate::play::steam_id(path) {
++                v.push(i(g::FOLDER, tr("Open in Steam library"), Act::Url(format!("steam://nav/games/details/{id}"))));
++            } else if !path.to_lowercase().ends_with(".url") {
++                let program = if path.to_lowercase().ends_with(".lnk") { smooth_platform::games::link_target(path).unwrap_or_else(|| path.clone()) } else { path.clone() };
++                v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(program)));
++            }
++            v.push(None);
++            v.push(i(g::CLOSE, tr("Remove"), Act::GameRemove(path.clone())));
++            v
++        }
+         Menu::File(path) => {
+             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
+             // The search finds files that are on no list.
+diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
+index 9bf5a62..e82ea19 100644
+--- a/crates/shell/src/views/mod.rs
++++ b/crates/shell/src/views/mod.rs
+@@ -2,6 +2,7 @@
+ pub mod bar;
+ pub mod clips;
+ pub mod home;
++pub mod hub;
+ pub mod marks;
+ pub mod menu;
+ pub mod note;
+@@ -117,7 +118,7 @@ pub fn topics(w: &What) -> u32 {
+         What::Shot => PILL | LISTS | ICONS | VIEW,
+         What::Update => UPDATE | VIEW,
+         What::Switcher => VIEW | ICONS | EDIT,
+-        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
++        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | MEDIA,
+         What::Weather => WEATHER | VIEW,
+         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
+         What::Carried(_) => APPS | ICONS,
+diff --git a/crates/shell/src/views/quick.rs b/crates/shell/src/views/quick.rs
+index 6c43ee5..1aec702 100644
+--- a/crates/shell/src/views/quick.rs
++++ b/crates/shell/src/views/quick.rs
+@@ -225,6 +225,7 @@ fn foot_height(st: &State) -> f32 {
+ 
+ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
+     let h = match q {
++        Quick::Hub => return super::hub::size(st, ctx),
+         Quick::Main => {
+             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
+             PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
+@@ -242,8 +243,12 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
+ }
+ 
+ pub fn draw(ui: &mut Ui, q: Quick) {
++    if q == Quick::Hub {
++        return super::hub::draw(ui);
++    }
+     let a = ui.p.area().inset(PAD, PAD);
+     match q {
++        Quick::Hub => {}
+         Quick::Main => main(ui, a),
+         Quick::Tray => {
+             let mut a = a;
+@@ -825,6 +830,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
+         }
+         Quick::Main if st.mixer => sessions(ui, a),
+         Quick::Main => small_tiles(ui, a),
++        Quick::Hub => {}
+     }
+ }
+ 
