@@ -4,9 +4,21 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      # Keep line endings as they are, or the changes will not apply.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+        with:
+          path: ours
+      - uses: actions/checkout@v4
+        with:
+          repository: fursonek/smooth
+          ref: v0.7.1
+          path: src
+      - run: git apply --verbose ../ours/changes.patch
+        working-directory: src
       - run: cargo build --release
+        working-directory: src
       - uses: actions/upload-artifact@v4
         with:
           name: smooth
-          path: target/release/*.exe
+          path: src/target/release/*.exe
