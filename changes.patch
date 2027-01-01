@@ -1,11 +1,42 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index 7a0c139..d2ebff7 100644
+index 7a0c139..39ba93b 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -470,6 +470,14 @@ pub struct Look {
+@@ -227,6 +227,7 @@ pub enum Island {
+     Tray,
+     Desktops,
+     ShowDesktop,
++    Devices,
+ }
+ 
+ impl Island {
+@@ -246,6 +247,7 @@ impl Island {
+         Island::Tray,
+         Island::Desktops,
+         Island::ShowDesktop,
++        Island::Devices,
+     ];
+     /// Those that measure the computer.
+     pub fn meter(self) -> bool {
+@@ -406,6 +408,10 @@ fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct General {
++    /// Leave the name out of the greeting.
++    pub hide_name: bool,
++    /// Words of one's own instead of the greeting by the time of day.
++    pub greeting: String,
+     /// `auto`, or the code of one of the languages in `i18n`.
+     pub language: String,
+     pub name: String,
+@@ -470,6 +476,18 @@ pub struct Look {
  #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
  #[serde(default)]
  pub struct Bar {
++    /// A right click on an empty part of the bar's strip opens the bar's menu.
++    pub click_anywhere: bool,
++    /// Seconds of resting on the music bubble until the player opens; 0 is never.
++    pub hover_open: u8,
 +    /// The blocks of what the middle bubble opens, in their order.
 +    pub hub: Vec<String>,
 +    /// Games added as programs; shortcuts are copied into the games folder instead.
@@ -17,10 +48,84 @@ index 7a0c139..d2ebff7 100644
      pub edge: Edge,
      /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
      pub order: Vec<Island>,
-@@ -1130,6 +1138,11 @@ impl Default for Bar {
+@@ -752,6 +770,13 @@ impl Bar {
+                 self.order.insert(at.min(self.order.len()), must);
+             }
+         }
++        // The batteries of wireless devices have their own bubble, before the clock.
++        if !seen.contains(&Island::Devices) {
++            let row = [Zone::Right, Zone::Middle, Zone::Left].into_iter().find(|z| self.row(*z).contains(&Island::Status)).unwrap_or(Zone::Right);
++            let row = self.row_mut(row);
++            let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
++            row.insert(at, Island::Devices);
++        }
+         for s in self.screens.values_mut() {
+             // The pill is what comes out when the rest of the bar is hidden.
+             s.without.retain(|i| *i != Island::Pill);
+@@ -910,6 +935,9 @@ pub struct QuickCfg {
+     /// Those that are shown, in their order.
+     #[serde(deserialize_with = "known")]
+     pub tiles: Vec<Tile>,
++    /// Those drawn in the other size than they come in.
++    #[serde(deserialize_with = "known")]
++    pub resized: Vec<Tile>,
+     /// Write on the sliders how far they are.
+     pub percent: bool,
+     /// The brightness slider sets every screen, and not only the one it is on.
+@@ -929,8 +957,19 @@ impl QuickCfg {
+         }
+     }
+     /// Change places with the one before or after it. Wide ones and small ones stand apart.
++    pub fn is_wide(&self, t: Tile) -> bool {
++        t.wide() != self.resized.contains(&t)
++    }
++    pub fn resize(&mut self, t: Tile) {
++        match self.resized.iter().position(|x| *x == t) {
++            Some(i) => {
++                self.resized.remove(i);
++            }
++            None => self.resized.push(t),
++        }
++    }
+     pub fn step(&mut self, t: Tile, back: bool) {
+-        let alike: Vec<usize> = (0..self.tiles.len()).filter(|i| self.tiles[*i].wide() == t.wide()).collect();
++        let alike: Vec<usize> = (0..self.tiles.len()).filter(|i| self.is_wide(self.tiles[*i]) == self.is_wide(t)).collect();
+         let Some(n) = alike.iter().position(|i| self.tiles[*i] == t) else { return };
+         if let Some(to) = if back { n.checked_sub(1) } else { Some(n + 1) }.and_then(|m| alike.get(m)) {
+             self.tiles.swap(alike[n], *to);
+@@ -941,6 +980,8 @@ impl QuickCfg {
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct Home {
++    /// The parts of the clock's panel that are there, in their order.
++    pub order: Vec<String>,
+     pub media: bool,
+     /// The pill shows a new song for a moment, whatever else it has to say.
+     pub new_songs: bool,
+@@ -972,6 +1013,8 @@ pub struct WeatherCfg {
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct SearchCfg {
++    /// The person's own key for a written answer inside search; without one nothing is offered.
++    pub tavily_key: String,
+     pub engine: Engine,
+     /// The address of a search of one's own, with `%s` in it.
+     pub own: String,
+@@ -1088,6 +1131,8 @@ impl General {
+ impl Default for General {
+     fn default() -> Self {
+         Self {
++            hide_name: false,
++            greeting: String::new(),
+             language: crate::i18n::AUTO.into(),
+             name: String::new(),
+             size: 100.0,
+@@ -1130,6 +1175,13 @@ impl Default for Bar {
      fn default() -> Self {
          use Island::*;
          Self {
++            hover_open: 1,
++            click_anywhere: true,
 +            hub: ["games", "media", "devices", "folders"].map(String::from).to_vec(),
 +            games: vec![],
 +            game_order: vec![],
@@ -29,6 +134,30 @@ index 7a0c139..d2ebff7 100644
              edge: Edge::Bottom,
              order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
              left: vec![],
+@@ -1192,6 +1244,7 @@ impl Default for QuickCfg {
+         use Tile::*;
+         Self {
+             tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
++            resized: vec![],
+             percent: false,
+             all_screens: false,
+             chime: false,
+@@ -1222,6 +1275,7 @@ impl Default for PillCfg {
+ impl Default for Home {
+     fn default() -> Self {
+         Self {
++            order: ["media", "timer", "lists", "calendar"].map(String::from).to_vec(),
+             media: true,
+             new_songs: false,
+             timer: true,
+@@ -1245,6 +1299,7 @@ impl Default for WeatherCfg {
+ impl Default for SearchCfg {
+     fn default() -> Self {
+         Self {
++            tavily_key: String::new(),
+             engine: Engine::Google,
+             own: String::new(),
+             files: true,
 diff --git a/crates/platform/src/games.rs b/crates/platform/src/games.rs
 new file mode 100644
 index 0000000..d041894
@@ -78,14 +207,137 @@ index 04026bb..de453f4 100644
  pub mod downloads;
  pub mod drives;
  pub mod files;
+diff --git a/crates/platform/src/media.rs b/crates/platform/src/media.rs
+index b7465b5..fb3d3c9 100644
+--- a/crates/platform/src/media.rs
++++ b/crates/platform/src/media.rs
+@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
+ use windows::core::*;
+ use windows::Foundation::TypedEventHandler;
+ use windows::Media::Control::*;
++use windows::Media::MediaPlaybackAutoRepeatMode as Repeat;
+ use windows::Storage::Streams::*;
+ use windows_future::{AsyncStatus, IAsyncOperation};
+ 
+@@ -30,6 +31,9 @@ pub struct Track {
+     /// Its place among all that offer something to play, and how many these are.
+     pub source: Option<usize>,
+     pub sources: usize,
++    /// Where the player offers it: whether it is shuffling, and what it repeats (0 nothing, 1 the song, 2 the list).
++    pub shuffle: Option<bool>,
++    pub repeat: Option<u8>,
+ }
+ impl Track {
+     pub fn now(&self) -> f64 {
+@@ -47,7 +51,8 @@ impl PartialEq for Track {
+             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+             (a, b) => a.is_none() && b.is_none(),
+         };
+-        same_cover
++        (self.shuffle, self.repeat) == (o.shuffle, o.repeat)
++            && same_cover
+             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek)
+                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek)
+             && (self.source, self.sources) == (o.source, o.sources)
+@@ -67,6 +72,8 @@ pub enum Cmd {
+     Next,
+     Prev,
+     Seek(f64),
++    Shuffle(bool),
++    Repeat(u8),
+     /// Follow the one in this place.
+     Source(usize),
+     Players,
+@@ -303,6 +310,12 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), all: &[Sessio
+         can_next: c.IsNextEnabled()?,
+         can_prev: c.IsPreviousEnabled()?,
+         can_seek: c.IsPlaybackPositionEnabled()? && end > 0.0,
++        shuffle: c.IsShuffleEnabled().unwrap_or(false).then(|| i.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false)),
++        repeat: c.IsRepeatEnabled().unwrap_or(false).then(|| match i.AutoRepeatMode().and_then(|v| v.Value()) {
++            Ok(Repeat::Track) => 1,
++            Ok(Repeat::List) => 2,
++            _ => 0,
++        }),
+         source: place(all, s, &name(s), name),
+         sources: all.len(),
+     })
+diff --git a/crates/platform/src/web.rs b/crates/platform/src/web.rs
+index 89957de..1278a85 100644
+--- a/crates/platform/src/web.rs
++++ b/crates/platform/src/web.rs
+@@ -128,3 +128,33 @@ mod tests {
+         assert!(fetch("", 10, |_| {}).is_err());
+     }
+ }
++
++/// Sends JSON with a key and returns what comes back. HTTPS only, like the rest.
++pub fn post_json(host: &str, path: &str, key: &str, body: &str) -> Result<String> {
++    unsafe {
++        let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
++        let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
++        WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 15000)?;
++        let c = Handle::new(WinHttpConnect(s.0, &HSTRING::from(host), 443, 0))?;
++        let r = Handle::new(WinHttpOpenRequest(c.0, w!("POST"), &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
++        let headers: Vec<u16> = format!("Content-Type: application/json\r\nAuthorization: Bearer {key}").encode_utf16().collect();
++        WinHttpSendRequest(r.0, Some(&headers), Some(body.as_ptr().cast()), body.len() as u32, body.len() as u32, 0)?;
++        WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
++        let (mut code, mut n) = (0u32, 4u32);
++        WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
++        if code != 200 {
++            return Err(Error::new(status(code), format!("HTTP {code}")));
++        }
++        let mut out = vec![];
++        let mut b = [0u8; 16384];
++        loop {
++            let mut n = 0;
++            WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
++            if n == 0 || out.len() > LIMIT {
++                break;
++            }
++            out.extend_from_slice(&b[..n as usize]);
++        }
++        Ok(String::from_utf8_lossy(&out).into_owned())
++    }
++}
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 771859b..0d90e8a 100644
+index 771859b..78491d4 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -660,6 +660,43 @@ impl App {
+@@ -660,6 +660,74 @@ impl App {
                      util::run(&own.unwrap_or_else(|| util::system(r"WindowsPowerShell\v1.0\powershell.exe")), "", admin);
                  });
              }
++            Act::SearchOnly => {
++                if self.is_open(&What::Start, at.monitor) && !self.soft {
++                    self.close(true)
++                } else {
++                    let from = self.st.cfg.bar.floating_panels.then_some(at.from);
++                    self.open(What::Start, Some(at.monitor), from);
++                    self.st.search_only = true;
++                }
++            }
++            Act::WebSearch(words) => {
++                let key = self.st.cfg.search.tavily_key.clone();
++                // Asking again for what is on show would cost another search.
++                let have = self.st.web.as_ref().is_some_and(|w| w.0 == words && !matches!(w.1, Some(Err(_))));
++                if !key.is_empty() && !have {
++                    self.st.web = Some((words.clone(), None));
++                    jobs::web_search(&self.link, key, words);
++                    self.dirty |= topic::VIEW;
++                }
++            }
++            Act::HomeEdit => {
++                self.st.home_edit ^= true;
++                self.dirty |= topic::VIEW;
++            }
++            Act::RunAdmin(program) => {
++                self.expect();
++                self.close(false);
++                util::thread("open as administrator", move || {
++                    util::run(&program, "", true);
++                });
++            }
++            Act::Backup(restore) => self.backup(restore),
 +            Act::HubEdit => {
 +                self.st.hub_edit ^= true;
 +                self.dirty |= topic::VIEW;
@@ -126,11 +378,71 @@ index 771859b..0d90e8a 100644
              Act::Url(u) => {
                  self.expect();
                  self.close(false);
+@@ -1081,7 +1149,7 @@ impl App {
+                     self.say(tr("There is no such file"), &from);
+                 }
+             }
+-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
++            Field::Name | Field::Greeting | Field::Tavily | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+         }
+     }
+     /// Fields that hold a setting take effect when they are left.
+@@ -1095,6 +1163,8 @@ impl App {
+                 }
+             }
+             Field::Name => self.set(|c| c.general.name = t),
++            Field::Greeting => self.set(|c| c.general.greeting = t),
++            Field::Tavily => self.set(|c| c.search.tavily_key = t.trim().to_string()),
+             Field::Words => self.set(|c| c.pill.words = t),
+             Field::Engine => {
+                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };
+@@ -1134,3 +1204,32 @@ impl App {
+         self.st.own.retain(|e| e.start > old);
+     }
+ }
++
++impl App {
++    /// Copies the settings, the games and their times to or from a folder in Documents.
++    fn backup(&mut self, restore: bool) {
++        let Some(home) = std::env::var_os("USERPROFILE") else { return };
++        let out = std::path::Path::new(&home).join("Documents").join("Smooth backup");
++        let data = smooth_platform::util::data_dir();
++        let games = crate::views::hub::games_folder();
++        let (from, to) = if restore { (out.join("Games"), games) } else { (games, out.join("Games")) };
++        let _ = std::fs::create_dir_all(&to);
++        for f in std::fs::read_dir(from).into_iter().flatten().flatten() {
++            let _ = std::fs::copy(f.path(), to.join(f.file_name()));
++        }
++        if restore {
++            let _ = std::fs::copy(out.join("playtime.json"), data.join("playtime.json"));
++            self.st.played = crate::play::load();
++            let file = out.join("config.toml");
++            if file.is_file() {
++                let saved = smooth_core::config::Config::load(&file);
++                self.set(move |c| *c = saved.clone());
++            }
++        } else {
++            let _ = std::fs::copy(data.join("playtime.json"), out.join("playtime.json"));
++            let _ = self.st.cfg.save(&out.join("config.toml"));
++            smooth_platform::util::open(&out.to_string_lossy());
++        }
++        self.dirty |= topic::VIEW;
++    }
++}
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index e4a0142..6375a04 100644
+index e4a0142..0ea18e2 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -473,6 +473,7 @@ impl App {
+@@ -57,6 +57,8 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
+ /// Things that happen at a time.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Tick {
++    /// The pointer has rested on the music bubble.
++    PillOpen,
+     Minute,
+     Second,
+     /// The next second on the clock of the bar.
+@@ -473,6 +475,7 @@ impl App {
              let link = link.clone();
              store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
          };
@@ -138,7 +450,18 @@ index e4a0142..6375a04 100644
          let mut a = App {
              gfx,
              st,
-@@ -896,6 +897,7 @@ impl App {
+@@ -812,7 +815,9 @@ impl App {
+             Some(What::Quick(Quick::Main)) => self.st.mixer,
+             Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
+             Some(What::Player) => true,
+-            _ => false,
++            Some(What::Quick(Quick::Hub)) => self.st.track.is_some(),
++            // With the pointer on the music bubble the wheel needs to know how loud that app is.
++            _ => self.st.pill_hover && self.st.track.is_some(),
+         };
+         if mixing != std::mem::replace(&mut self.mixing, mixing) {
+             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
+@@ -896,6 +901,7 @@ impl App {
          match t {
              Tick::StartGroup => self.arm_start_group(),
              Tick::Minute => {
@@ -146,7 +469,15 @@ index e4a0142..6375a04 100644
                  let was = std::mem::replace(&mut self.st.now, util::local_now());
                  let was_day = was.div_euclid(86_400);
                  self.remind(was);
-@@ -1932,6 +1934,29 @@ impl App {
+@@ -1132,6 +1138,7 @@ impl App {
+             Tick::Save => self.save(),
+             Tick::Reread => self.reread(),
+             Tick::Restyle => self.restyle(),
++            Tick::PillOpen => self.open_bubble(),
+             // Everything is built anew for another size, which would pull a slider from under the pointer.
+             Tick::Settled if matches!(self.grab, crate::input::Grab::Slide(..)) => self.after(Tick::Settled, 300),
+             Tick::Settled => {
+@@ -1932,6 +1939,35 @@ impl App {
                  st.wallpapers = v;
                  self.dirty |= topic::WALL;
              }
@@ -173,10 +504,32 @@ index e4a0142..6375a04 100644
 +                self.read_hub();
 +                self.dirty |= topic::VIEW;
 +            }
++            Msg::Web(words, found) => {
++                if st.web.as_ref().is_some_and(|w| w.0 == words) {
++                    st.web = Some((words, Some(found)));
++                    self.dirty |= topic::VIEW;
++                }
++            }
              Msg::ChosenIcon(id, path) => self.set(move |c| {
                  c.bar.icons.insert(id.clone(), path.clone());
                  if id == crate::views::bar::START {
-@@ -2802,6 +2827,10 @@ impl App {
+@@ -2779,6 +2815,7 @@ impl App {
+         }
+         match w {
+             What::Start => {
++                self.st.search_only = false;
+                 self.st.start_folder = None;
+                 self.st.drafts.insert(Field::Search, TextBox::default());
+                 (self.st.results, self.st.selected) = (vec![], 0);
+@@ -2793,6 +2830,7 @@ impl App {
+             }
+             What::Clips => self.open_clips(),
+             What::Home | What::Calendar => {
++                self.st.home_edit = false;
+                 // Without the music card there would be no button to leave them.
+                 if !self.st.cfg.home.media && self.st.tab == Tab::Lyrics {
+                     self.st.tab = Tab::Stash;
+@@ -2802,6 +2840,10 @@ impl App {
                  self.st.now = util::local_now();
              }
              What::Quick(q) => {
@@ -187,10 +540,31 @@ index e4a0142..6375a04 100644
                  let _ = self.to.power.send(power::Pick::Refresh);
                  let _ = self.to.light.send(power::Cmd::Refresh);
                  match q {
-@@ -2972,9 +3001,31 @@ impl App {
+@@ -2838,7 +2880,7 @@ impl App {
+             What::Settings(_) => {
+                 self.st.drafts.remove(&Field::Find);
+                 let c = &self.st.cfg;
+-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
++                for (f, t) in [(Field::Name, &c.general.name), (Field::Tavily, &c.search.tavily_key), (Field::Greeting, &c.general.greeting), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                     self.st.drafts.insert(f, TextBox::new(t));
+                 }
+                 self.st.autostart = crate::install::autostart();
+@@ -2972,9 +3014,43 @@ impl App {
              }
          }
      }
++    fn open_bubble(&mut self) {
++        if !self.st.pill_hover || self.shown.panel.is_some() || self.shown.menu.is_some() {
++            return;
++        }
++        let found = self.screens.iter().find_map(|s| {
++            let surface = s.surface(Slot::Bar(Island::Pill))?;
++            matches!(self.st.pill(s.m.id), Pill::Media).then_some((s.m.id, surface.rect))
++        });
++        let Some((monitor, from)) = found else { return };
++        self.open_soft(What::Player, monitor, from);
++        self.dirty |= topic::VIEW;
++    }
 +    /// What the middle bubble's panel shows from the disk, read when it opens.
 +    pub fn read_hub(&mut self) {
 +        self.st.games = crate::views::hub::games(&self.st.cfg.bar.games, &self.st.cfg.bar.game_order);
@@ -216,7 +590,7 @@ index e4a0142..6375a04 100644
      /// Whether this is already open, in any of its variants.
      pub fn is_open(&self, w: &What, monitor: isize) -> bool {
 -        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)))))
-+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if (*a == Quick::Hub) == (*b == Quick::Hub))))
++        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if a == b || [a, b].iter().all(|q| !matches!(q, Quick::Hub | Quick::Notes)))))
      }
  
      // Things that happen to the user.
@@ -245,10 +619,64 @@ index 275e02e..eaad68e 100644
          return None;
      }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 8cf3f29..9058123 100644
+index 8cf3f29..b35902b 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -801,6 +801,23 @@ impl App {
+@@ -223,6 +223,12 @@ impl App {
+                     self.drag_pin(n, x, y);
+                 }
+             }
++            Grab::Press { x: px, y: py, drag: Some(d), button: Button::Left, .. } if d.starts_with("game:") => {
++                if (x - px).hypot(y - py) > 6.0 {
++                    self.shown.icon = Some((d.clone(), self.screens[n].m.id, (x, y)));
++                    self.dirty |= topic::VIEW;
++                }
++            }
+             Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
+                 let far = (x - px).hypot(y - py);
+                 if *button != Button::Left {
+@@ -415,7 +421,21 @@ impl App {
+             return;
+         }
+         let was = std::mem::replace(&mut self.hover, hit);
++        let over = matches!(self.hover, Some((_, Slot::Bar(smooth_core::config::Island::ShowDesktop), _)));
++        if self.st.desktop_hover != over {
++            self.st.desktop_hover = over;
++            self.dirty |= crate::views::topic::POWER;
++        }
+         self.media_keys();
++        let on_bubble = matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
++        if self.st.pill_hover != on_bubble {
++            self.st.pill_hover = on_bubble;
++            self.dirty |= crate::views::topic::PILL;
++            self.cancel(Tick::PillOpen);
++            if on_bubble && self.st.cfg.bar.hover_open > 0 {
++                self.after(Tick::PillOpen, u64::from(self.st.cfg.bar.hover_open) * 1000);
++            }
++        }
+         // Another surface than before: that one loses its highlight.
+         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
+             if let Some(k) = self.index(w) {
+@@ -680,7 +700,7 @@ impl App {
+         }
+         let Some((slot, place)) = hit else {
+             // Between the islands of a bar in one piece. Next to a panel this is outside, as anywhere else.
+-            if self.screens[n].on_band(&self.st, x, y) {
++            if self.screens[n].on_band(&self.st, x, y) || button == Button::Right && self.screens[n].on_strip(&self.st, y) {
+                 if button == Button::Right {
+                     self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+                 } else if !self.panel().is_some_and(in_the_middle) {
+@@ -794,6 +814,9 @@ impl App {
+         let (x, y) = self.screens[n].desktop_point(sx, sy);
+         let monitor = self.screens[n].m.id;
+         let grab = std::mem::replace(&mut self.grab, Grab::None);
++        if self.shown.icon.take().is_some() {
++            self.dirty |= topic::VIEW;
++        }
+         win::capture(None);
+         match grab {
+             Grab::Press { win, slot, place, label, window, button: b, shift, pin, .. } if win == h && b == button => {
+@@ -801,6 +824,23 @@ impl App {
                  self.feel(n, slot, place, None);
                  let hit = self.screens[n].hit(&self.st, x, y);
                  let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
@@ -272,20 +700,46 @@ index 8cf3f29..9058123 100644
                  // The page may have changed in the meantime; then this is a different button.
                  if hit != Some((slot, Some(place))) || spot.label != label || window_of(&spot.act) != window {
                      return;
+@@ -1124,6 +1164,24 @@ impl App {
+                 return;
+             }
+         }
++        // Over the music bubble or the player, the wheel turns that app, not the computer.
++        let over_player = match self.screens[n].surface(slot).map(|s| &s.what) {
++            Some(What::Player) => true,
++            Some(What::Island(Island::Pill)) => matches!(self.st.pill(self.screens[n].m.id), Pill::Media),
++            _ => false,
++        };
++        if over_player {
++            let found = self.st.track.as_ref().and_then(|t| crate::views::home::player_session(&self.st, &t.app)).map(|s| (s.exe.clone(), s.volume));
++            if let Some((exe, v)) = found {
++                self.turned += turn.delta;
++                let steps = self.turned / 60;
++                if steps != 0 {
++                    self.turned -= steps * 60;
++                    self.slide_to(&Slide::App(exe), (v + steps as f32 * 0.02).clamp(0.0, 1.0));
++                }
++                return;
++            }
++        }
+         let act = place.filter(|_| matches!(slot, Slot::Bar(_))).and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act);
+         match act {
+             // The program may turn something itself while the pointer is on its icon.
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 199e745..8183342 100644
+index 199e745..8237986 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -126,6 +126,8 @@ pub enum Msg {
+@@ -126,6 +126,9 @@ pub enum Msg {
      DesktopChanged,
      Wallpapers(Vec<String>),
      ChosenIcon(String, String),
++    Web(String, Result<String, String>),
 +    Game(Vec<String>),
 +    Wireless(Vec<(String, u8, bool, String)>),
      /// The drives that can be pulled out.
      Drives(Vec<os::drives::Drive>),
      /// Whether that one may be pulled out now.
-@@ -907,3 +909,57 @@ mod tests {
+@@ -907,3 +910,73 @@ mod tests {
          assert_eq!(text, "c");
      }
  }
@@ -343,6 +797,35 @@ index 199e745..8183342 100644
 +        }
 +    });
 +}
++
++/// Asks Tavily; one search for one press, as each counts against the person's allowance.
++pub fn web_search(link: &Link, key: String, words: String) {
++    let link = link.clone();
++    std::thread::spawn(move || {
++        let body = serde_json::json!({ "query": words, "max_results": 5, "include_answer": "basic" }).to_string();
++        let found = match smooth_platform::web::post_json("api.tavily.com", "/search", &key, &body) {
++            Err(e) => Err(e.message()),
++            Ok(text) => {
++                let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
++                Ok(v["answer"].as_str().unwrap_or_default().chars().take(900).collect())
++            }
++        };
++        link.send(Msg::Web(words, found));
++    });
++}
+diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
+index ab4c66f..d8bb711 100644
+--- a/crates/shell/src/layout.rs
++++ b/crates/shell/src/layout.rs
+@@ -48,7 +48,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
+     };
+     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
+     // Keep the user's position in the order even when all favourite apps are closed.
+-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
++    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Devices) || i.w > 0.0);
+     // A panel that grows out of the pill brings it back while it is open.
+     if (st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill)) || tells_beside(st, ctx.monitor) {
+         items.retain(|i| i.kind != Island::Pill);
 diff --git a/crates/shell/src/main.rs b/crates/shell/src/main.rs
 index e8ee0ed..133c66a 100644
 --- a/crates/shell/src/main.rs
@@ -356,7 +839,7 @@ index e8ee0ed..133c66a 100644
  mod search;
  mod start;
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index c4e9e15..288a089 100644
+index c4e9e15..1d987af 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -72,6 +72,7 @@ pub fn floats(st: &State, w: &What) -> bool {
@@ -367,6 +850,130 @@ index c4e9e15..288a089 100644
          What::Quick(_) => Some(Island::Status),
          _ => layout::widget_owner(w),
      }
+@@ -188,6 +189,8 @@ pub struct Shown {
+     /// An island that is being dragged: on which screen, and where its middle is. On the others it only changes places.
+     pub held: Option<(isize, Island, f32)>,
+     pub cargo: Option<Cargo>,
++    /// A dragged game: its path, the screen, and the pointer's place on it.
++    pub icon: Option<(String, isize, (f32, f32))>,
+ }
+ 
+ /// The layers of a screen, from the top.
+@@ -253,6 +256,7 @@ pub struct Overlay {
+     tip: Option<Surface>,
+     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
+     cargo: Option<Surface>,
++    ghost: Option<Surface>,
+     target: Option<[Frame; 2]>,
+     leaving: Vec<(Surface, Option<Carrier>)>,
+     /// Drag previews fading out after a drop, and when to remove them.
+@@ -344,6 +348,7 @@ impl Overlay {
+             note: None,
+             tip: None,
+             cargo: None,
++            ghost: None,
+             target: None,
+             leaving: vec![],
+             fading_drags: vec![],
+@@ -435,7 +440,7 @@ impl Overlay {
+         self.feel(st)?;
+         let mut done = Ok(());
+         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
++        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten()) {
+             // As in `refresh`, one that fails does not keep the others from it.
+             done = done.and(s.redo(&cx, &self.style));
+         }
+@@ -498,6 +503,19 @@ impl Overlay {
+         self.edge.place(all, Seat { at: -over, len: self.edge.turn(all).0 + 2.0 * over, off: -over, deep: deep + over })
+     }
+     /// Is this point, in units of the interface, on the bar while that is one piece? There may be no island there.
++    /// The band along the screen's edge that the bar lives in.
++    fn strip_span(&self, st: &State) -> (f32, f32) {
++        let high = layout::strip(st);
++        if self.edge == Edge::Bottom {
++            (self.ctx.h - high, self.ctx.h)
++        } else {
++            (0.0, high)
++        }
++    }
++    pub fn on_strip(&self, st: &State, y: f32) -> bool {
++        let (top, bottom) = self.strip_span(st);
++        st.cfg.bar.click_anywhere && !self.edge.upright() && (top..=bottom).contains(&y)
++    }
+     pub fn on_band(&self, st: &State, x: f32, y: f32) -> bool {
+         self.whole(st) && self.band_place(st, 0.0).contains(x * self.scale, y * self.scale)
+     }
+@@ -836,6 +854,7 @@ impl Overlay {
+             }
+         }
+         note(self.haul(st, motion, shown.cargo.as_ref(), dirty));
++        note(self.follow_icon(st, motion, shown.icon.as_ref(), dirty));
+         if self.cargo.is_none() {
+             self.pictures(motion);
+         }
+@@ -873,6 +892,31 @@ impl Overlay {
+     }
+     /// The pointer moves with a window, or without one again. Screens next to each other each show
+     /// their part of the picture.
++    /// A dragged game stays under the pointer.
++    fn follow_icon(&mut self, st: &State, motion: Motion, icon: Option<&(String, isize, (f32, f32))>, dirty: u32) -> Result<()> {
++        let want = icon.filter(|i| i.1 == self.m.id).map(|(key, _, (x, y))| (What::Ghost(key.clone()), rect(x - 18.0, y - 18.0, 36.0, 36.0)));
++        if want.is_none() && self.ghost.is_none() {
++            return Ok(());
++        }
++        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
++        let size = (self.m.w as f32, self.m.h as f32);
++        match (self.ghost.as_mut(), want) {
++            (Some(s), Some((what, r))) => s.update(&cx, &what, r, dirty, None)?,
++            (None, Some((what, r))) => {
++                let s = Surface::new(&cx, &self.style, size, &what, r, (0.0, 0.0))?;
++                self.panels.Children()?.InsertAtTop(&s.glass.root)?;
++                s.glass.show()?;
++                self.ghost = Some(s);
++            }
++            (Some(_), None) => {
++                let s = self.ghost.take().unwrap();
++                s.glass.pop_out(motion.popover())?;
++                s.glass.hide()?;
++            }
++            (None, None) => {}
++        }
++        Ok(())
++    }
+     pub fn haul(&mut self, st: &State, motion: Motion, cargo: Option<&Cargo>, dirty: u32) -> Result<()> {
+         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
+             return Ok(());
+@@ -1024,6 +1068,11 @@ impl Overlay {
+             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+         }
+         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| self.to_the_edge(st, b.0, b.1.rect)).collect();
++        // The whole strip takes clicks, so that a right click between the islands is the bar's.
++        if st.cfg.bar.click_anywhere && !self.edge.upright() && self.side.shows(Island::Status) {
++            let (top, bottom) = self.strip_span(st);
++            v.push((0, (top * k) as i32, self.m.w, (bottom * k).ceil() as i32, 0));
++        }
+         for r in resting {
+             let r = px(r, k);
+             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+@@ -1079,7 +1128,7 @@ impl Overlay {
+                 }
+             }
+         }
+-        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
++        for s in [&mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten() {
+             s.swapped = false;
+         }
+         out
+@@ -1444,7 +1493,7 @@ impl Overlay {
+                 next = Some(next.map_or(t, |n| n.min(t)));
+             }
+         };
+-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
++        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo, &mut self.ghost].into_iter().flatten()) {
+             soon(s.tick(now));
+         }
+         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
 diff --git a/crates/shell/src/pick.rs b/crates/shell/src/pick.rs
 index ab8033e..e3844cd 100644
 --- a/crates/shell/src/pick.rs
@@ -453,20 +1060,58 @@ index 0000000..394cb3b
 +        format!("{:.1} h", f64::from(minutes) / 60.0)
 +    }
 +}
+diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
+index 11d1498..7a6ad5f 100644
+--- a/crates/shell/src/render.rs
++++ b/crates/shell/src/render.rs
+@@ -1044,6 +1044,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+         at: Instant::now(),
+         can_next: true,
+         can_prev: true,
++        shuffle: None,
++        repeat: None,
+         can_seek: true,
+         source: Some(1),
+         sources: 3,
+diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
+index ee8bce4..cb56681 100644
+--- a/crates/shell/src/search.rs
++++ b/crates/shell/src/search.rs
+@@ -236,6 +236,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
+     }
+     let (name, url) = st.cfg.search.web(q);
+     v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
++    if !st.cfg.search.tavily_key.is_empty() {
++        v.push(hit(q, tr("Show results here"), IconRef::Glyph(g::SEARCH), tr("Web"), Act::WebSearch(q.to_string()), 39));
++    }
+     sort(&mut v);
+     v
+ }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 3bfa57a..af8ee22 100644
+index 3bfa57a..39398f7 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -70,6 +70,8 @@ pub enum Quick {
+@@ -53,6 +53,8 @@ pub enum What {
+     Windows(String),
+     /// One of them, taken from there by the pointer.
+     Carried(isize),
++    /// A game's icon hanging on the pointer.
++    Ghost(String),
+     Menu(Menu),
+     Tip(String),
+     /// A notification on a card in a corner of the screen.
+@@ -70,6 +72,10 @@ pub enum Quick {
      Vpn,
      Sound,
      Power,
 +    /// What the middle bubble opens.
 +    Hub,
++    /// Only the notifications, from the bell.
++    Notes,
  }
  
  #[derive(Clone, Debug, PartialEq)]
-@@ -84,6 +86,8 @@ pub enum Menu {
+@@ -84,6 +90,8 @@ pub enum Menu {
      /// Asks first: many uninstallers do not.
      Uninstall(String),
      File(String),
@@ -475,11 +1120,29 @@ index 3bfa57a..af8ee22 100644
      Bar,
      /// The tools of Windows, as under Win+X.
      System,
-@@ -385,6 +389,13 @@ pub enum Act {
+@@ -164,6 +172,8 @@ pub enum Tab {
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+ pub enum Field {
++    Greeting,
++    Tavily,
+     Search,
+     FolderName,
+     Todo,
+@@ -385,6 +395,22 @@ pub enum Act {
      /// The weather is to be that of where the computer is.
      Here,
      Set(Change),
 +    HubEdit,
++    /// A program started as administrator.
++    RunAdmin(String),
++    /// Copy the settings, games and playtime out, or with true bring them back.
++    Backup(bool),
++    HomeEdit,
++    /// A written answer to these words, inside search.
++    WebSearch(String),
++    /// Start with only its search box.
++    SearchOnly,
 +    GameAdd,
 +    GameRemove(String),
 +    /// A shortcut from the games list.
@@ -489,11 +1152,18 @@ index 3bfa57a..af8ee22 100644
      Autostart(bool),
      /// Copy this program to the user's programs and go on from there.
      Install,
-@@ -750,6 +761,15 @@ pub struct State {
+@@ -750,6 +776,22 @@ pub struct State {
      pub field: Option<Field>,
      pub results: Vec<Hit>,
      pub start_folder: Option<u32>,
 +    pub hub_edit: bool,
++    pub home_edit: bool,
++    /// The words last asked about, and what came back: nothing yet, the answer, or why not.
++    pub web: Option<(String, Option<Result<String, String>>)>,
++    pub pill_hover: bool,
++    pub search_only: bool,
++    /// The pointer is on the button for the desktop.
++    pub desktop_hover: bool,
 +    pub games: Vec<(String, String)>,
 +    /// The games that belong to a launcher.
 +    pub launched: std::collections::HashSet<String>,
@@ -505,11 +1175,16 @@ index 3bfa57a..af8ee22 100644
      /// The folders that are open in the list of all apps.
      pub open_folders: std::collections::BTreeSet<String>,
      pub pin_drag: Option<smooth_core::start::Drag>,
-@@ -947,6 +967,13 @@ impl State {
+@@ -947,6 +989,18 @@ impl State {
              field: None,
              results: vec![],
              start_folder: None,
 +            hub_edit: false,
++            home_edit: false,
++            web: None,
++            pill_hover: false,
++            search_only: false,
++            desktop_hover: false,
 +            games: Vec::new(),
 +            launched: Default::default(),
 +            played: crate::play::load(),
@@ -519,8 +1194,32 @@ index 3bfa57a..af8ee22 100644
              open_folders: Default::default(),
              pin_drag: None,
              clips: vec![],
+@@ -1691,6 +1745,8 @@ pub mod tests {
+             at: Instant::now(),
+             can_next: true,
+             can_prev: true,
++            shuffle: None,
++            repeat: None,
+             can_seek: true,
+             source: Some(0),
+             sources: 1,
+diff --git a/crates/shell/src/surface.rs b/crates/shell/src/surface.rs
+index db9934e..a116636 100644
+--- a/crates/shell/src/surface.rs
++++ b/crates/shell/src/surface.rs
+@@ -1188,6 +1188,10 @@ impl Surface {
+             glass.over()?;
+         }
+         glass.style(style, &cx.st.pal)?;
++        // The button for the desktop is only its line, with no bubble.
++        if matches!(what, What::Island(smooth_core::config::Island::ShowDesktop)) {
++            glass.bare(true, std::time::Duration::ZERO)?;
++        }
+         glass.set_anchor(anchor.0, anchor.1)?;
+         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+         s.glass.move_to(s.shape(cx, r), None)?;
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index ee579e0..109d690 100644
+index ee579e0..e85e226 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -248,7 +248,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
@@ -532,11 +1231,317 @@ index ee579e0..109d690 100644
          }),
          Island::Memory => w("Memory"),
          Island::Cpu => w("Processor"),
+@@ -260,7 +260,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
+         Island::ScreenTime => w("Screen time"),
+         Island::Wallpaper => w("Wallpaper"),
+         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
++        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Devices => None,
+     }
+ }
+ 
+@@ -628,7 +628,42 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+         Island::Apps => return apps(f, st, ctx),
+         Island::Tray => return tray(f, st, ctx),
+         Island::Desktops => return desks(f, st),
+-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
++        Island::ShowDesktop => {
++            return f.add(12.0, |ui, r| {
++                if ui.st.desktop_hover {
++                    ui.p.fill(rect(r.cx() - 0.5, r.cy() - 10.0, 1.0, 20.0), 0.5, c.dim);
++                }
++            })
++        }
++        Island::Devices => {
++            if st.wireless.is_empty() {
++                return;
++            }
++            f.gap(4.0);
++            for (n, (kind, level, charging, name)) in st.wireless.iter().enumerate() {
++                let glyph = match kind.as_str() {
++                    "mouse" => '\u{E962}',
++                    "headset" => '\u{E7F6}',
++                    "keyboard" => '\u{E765}',
++                    "gamepad" => '\u{E7FC}',
++                    _ => '\u{E702}',
++                };
++                // Left click: its history. Right click: the menu.
++                let from = f.x;
++                f.gap(8.0);
++                f.icon(glyph, 15.0, if *charging { c.good } else { c.text });
++                f.gap(3.0);
++                f.sized(&smooth_core::i18n::percent(*level), "88%", 12.5, 400, c.dim);
++                f.gap(8.0);
++                let r = f.since(from, 4.0);
++                if let Some(ui) = &mut f.ui {
++                    let s = ui.spot(r, name, 16.0, Act::Battery(name.clone(), n + 1));
++                    s.alt = Act::Battery(name.clone(), 0);
++                }
++            }
++            f.gap(4.0);
++            return;
++        }
+         Island::Status => {
+             f.gap(6.0);
+             let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+@@ -738,6 +773,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+                 }
+                 f.sized(&time, &like, 13.5, 600, c.text);
+             });
++            let waiting = st.notes.len();
++            f.add(if waiting > 0 && !f.down { 40.0 } else { 28.0 }, |ui, r| {
++                let q = r.center(r.w, 32.0);
++                let colour = if waiting > 0 { c.accent } else { c.text };
++                ui.p.icon(g::BELL, rect(q.x, q.y, 28.0, q.h), 15.0, colour);
++                if waiting > 0 && q.w > 30.0 {
++                    ui.center(&waiting.min(99).to_string(), rect(q.x + 23.0, q.y, 16.0, q.h), 11.5, 600, colour);
++                }
++                ui.spot(q, tr("Notifications"), 16.0, Act::Toggle(What::Quick(Quick::Notes))).tip = Some(tr("Notifications").to_string());
++            });
+             f.gap(6.0);
+             return;
+         }
+@@ -1042,6 +1087,17 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+             s.pic = Some(START.into());
+         });
+     }
++    if !f.down {
++        f.gap(4.0);
++        f.add(100.0, |ui, r| {
++            let q = r.center(100.0, 32.0);
++            ui.p.fill(q, 16.0, c.track);
++            ui.p.icon(g::SEARCH, rect(q.x + 8.0, q.y, 28.0, q.h), 15.0, c.text);
++            ui.text(tr("Search"), rect(q.x + 40.0, q.y, q.w - 46.0, q.h), 13.0, 400, c.text);
++            ui.spot(q, tr("Search"), 16.0, Act::SearchOnly);
++        });
++        f.gap(4.0);
++    }
+     let n = tasks.len().min(ctx.apps);
+     for (i, t) in tasks[..n].iter().enumerate() {
+         let title = if t.windows.is_empty() { 0.0 } else { title };
+@@ -1150,8 +1206,10 @@ pub fn greeting(st: &State) -> String {
+         18..=22 => tr("Good evening"),
+         _ => tr("Good night"),
+     };
++    let own = st.cfg.general.greeting.trim();
++    let hello = if own.is_empty() { hello } else { own };
+     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
+-    if name.is_empty() {
++    if name.is_empty() || st.cfg.general.hide_name {
+         hello.into()
+     } else {
+         format!("{hello}{}{name}", comma())
+@@ -1290,6 +1348,17 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
+                     ui.p.fill(ui.fixed(rect(line.x, line.y, (line.w * (t.now() / t.duration) as f32).max(2.0), line.h), line), 1.0, music_color(st));
+                 });
+             }
++            // With more than one player, a small arrow at each end goes to the other.
++            let players = t.sources;
++            let turn = |back: bool| Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + if back { players - 1 } else { 1 }) % players)));
++            if players > 1 {
++                f.gap(4.0);
++                f.add(16.0, |ui, r| {
++                    let q = r.center(16.0, 32.0);
++                    ui.p.icon('\u{E76B}', q, 9.0, c.faint);
++                    ui.spot(q, tr("Another player"), 6.0, turn(true));
++                });
++            }
+             f.gap(8.0);
+             f.add(30.0, |ui, r| {
+                 let r = r.center(30.0, 30.0);
+@@ -1343,6 +1412,14 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
+                 });
+             }
+             f.x = keys.width;
++            if players > 1 {
++                f.add(16.0, |ui, r| {
++                    let q = r.center(16.0, 32.0);
++                    ui.p.icon('\u{E76C}', q, 9.0, c.faint);
++                    ui.spot(q, tr("Another player"), 6.0, turn(false));
++                });
++                f.gap(4.0);
++            }
+         }
+         Pill::Timer => {
+             let Some(t) = &st.timer else { return };
 diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
-index d4e917d..6aed247 100644
+index d4e917d..528dbb9 100644
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
-@@ -252,7 +252,7 @@ pub fn player_name(st: &State, source: &str) -> String {
+@@ -1,4 +1,5 @@
+ //! The pill's main panel: music, timer, things kept, the day.
++use std::rc::Rc;
+ use super::bar::{greeting, music_color};
+ use crate::state::*;
+ use crate::ui::*;
+@@ -13,6 +14,8 @@ const PAD: f32 = 18.0;
+ /// The list under the tabs, with three notifications in it, and with six.
+ const LIST: f32 = 186.0;
+ const LIST_MOST: f32 = 406.0;
++/// The height of the lists as a block of the middle panel.
++pub(super) const LISTS: f32 = 46.0 + 186.0 + 10.0;
+ /// Shorter than this a list is of no use.
+ const SHORT: f32 = 120.0;
+ /// A row in the list of the day, and how many of them show at once.
+@@ -27,7 +30,7 @@ fn has_lyrics(st: &State) -> bool {
+     st.cfg.pill.lyrics && st.music().is_some()
+ }
+ /// The tab on show; the chosen one may have been switched off.
+-fn tab(st: &State) -> Option<Tab> {
++pub(super) fn tab(st: &State) -> Option<Tab> {
+     // The words have their button where the song is.
+     if st.tab == Tab::Lyrics && has_lyrics(st) {
+         return Some(Tab::Lyrics);
+@@ -65,7 +68,7 @@ impl Parts {
+             // A single list needs no switch above it.
+             y += if tabs(st).len() > 1 { 36.0 + 10.0 } else { 0.0 } + list + 10.0;
+         }
+-        if st.cfg.home.calendar {
++        if st.cfg.home.calendar && st.cfg.home.order.iter().any(|x| x == "calendar") {
+             y += 34.0 + 22.0 + weeks as f32 * 40.0 + 8.0 + self.events as f32 * EVENT + 8.0 + 40.0 + PAD - 4.0;
+         }
+         y
+@@ -75,7 +78,8 @@ impl Parts {
+ /// list gets shorter. What is above the calendar leaves only for the whole month, and is back when that is closed.
+ fn parts(st: &State, ctx: Ctx) -> Parts {
+     let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
+-    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
++    let there = |id: &str| h.order.iter().any(|x| x == id);
++    let mut p = Parts { media: h.media && there("media") && st.track.is_some(), timer: h.timer && there("timer"), list: tab(st).filter(|_| there("lists")).map(|_| SHORT), events: 1 };
+     if h.calendar && st.month {
+         // As for the longest month, so that nothing comes and goes from one to the next.
+         let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
+@@ -105,6 +109,9 @@ pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
+ }
+ 
+ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
++    if st.home_edit {
++        return (W, (PAD * 2.0 + 62.0 + PARTS.len() as f32 * 40.0).min(ctx.h - 24.0));
++    }
+     (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
+ }
+ 
+@@ -137,6 +144,8 @@ pub fn draw(ui: &mut Ui) {
+     a.cut_top(12.0);
+     let set = head.cut_right(36.0);
+     ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
++    let pencil = head.cut_right(36.0).center(30.0, 30.0);
++    ui.icon_button(pencil, if st.home_edit { '\u{E73E}' } else { '\u{E70F}' }, if st.home_edit { tr("Done") } else { tr("Edit") }, Act::HomeEdit);
+     if let Some(r) = st.update.newer() {
+         let b = head.cut_right(36.0).center(30.0, 30.0);
+         ui.chosen(b, 15.0, 0.18);
+@@ -155,15 +164,37 @@ pub fn draw(ui: &mut Ui) {
+     }
+     ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+ 
+-    if parts.media {
+-        media(ui, a.cut_top(116.0));
+-        a.cut_top(10.0);
+-    }
+-    if parts.timer {
+-        timer(ui, a.cut_top(52.0));
+-        a.cut_top(10.0);
++    if st.home_edit {
++        return edit_parts(ui, a);
++    }
++    for id in &st.cfg.home.order {
++        match id.as_str() {
++            "media" if parts.media => {
++                media(ui, a.cut_top(116.0));
++                a.cut_top(10.0);
++            }
++            "timer" if parts.timer => {
++                timer(ui, a.cut_top(52.0));
++                a.cut_top(10.0);
++            }
++            "lists" => {
++                if let (Some(on), Some(height)) = (tab(st), parts.list) {
++                    lists(ui, &mut a, on, height);
++                }
++            }
++            "calendar" if st.cfg.home.calendar => {
++                let h = 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + parts.events as f32 * EVENT + 8.0 + 40.0;
++                calendar(ui, a.cut_top(h), parts.events, None);
++                a.cut_top(10.0);
++            }
++            _ => {}
++        }
+     }
+-    if let (Some(on), Some(height)) = (tab(st), parts.list) {
++}
++
++/// The tabs with their list, taken off the top of `a`.
++pub(super) fn lists(ui: &mut Ui, a: &mut Rect, on: Tab, height: f32) {
++    let st = ui.st;
+         if tabs(st).len() > 1 {
+             let items: Vec<_> = tabs(st)
+                 .into_iter()
+@@ -208,11 +239,62 @@ pub fn draw(ui: &mut Ui) {
+             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+         }
+     }
+-    if st.cfg.home.calendar {
+-        calendar(ui, a, parts.events, None);
++
++const PARTS: [&str; 4] = ["media", "timer", "lists", "calendar"];
++
++/// Choosing what the clock's panel shows, and in which order.
++fn edit_parts(ui: &mut Ui, mut a: Rect) {
++    let (st, c) = (ui.st, ui.c);
++    let shown: Vec<&str> = st.cfg.home.order.iter().filter_map(|x| PARTS.iter().copied().find(|p| p == x)).collect();
++    let left = PARTS.iter().copied().filter(|p| !shown.contains(p));
++    for (n, id) in shown.iter().copied().chain(left).enumerate() {
++        let mut row = a.cut_top(40.0).inset(0.0, 3.0);
++        let on = shown.contains(&id);
++        ui.p.fill(row, 8.0, c.track);
++        row.cut_left(12.0);
++        let end = row.cut_right(40.0).center(30.0, 30.0);
++        let set = |f: Rc<dyn Fn(&mut Vec<String>)>| Act::Set(Rc::new(move |c| f(&mut c.home.order)));
++        if on {
++            ui.icon_button(end, g::CLOSE, tr("Remove"), set(Rc::new(move |o| o.retain(|x| x != id))));
++            let down = row.cut_right(34.0).center(30.0, 30.0);
++            let up = row.cut_right(34.0).center(30.0, 30.0);
++            let swap = |by: isize| {
++                set(Rc::new(move |o| {
++                    if let Some(i) = o.iter().position(|x| x == id) {
++                        if let Some(j) = i.checked_add_signed(by).filter(|j| *j < o.len()) {
++                            o.swap(i, j);
++                        }
++                    }
++                }))
++            };
++            if n > 0 {
++                ui.icon_button(up, '\u{E70E}', tr("Move up"), swap(-1));
++            }
++            if n + 1 < shown.len() {
++                ui.icon_button(down, '\u{E70D}', tr("Move down"), swap(1));
++            }
++        } else {
++            ui.icon_button(end, g::ADD, tr("Add"), set(Rc::new(move |o| o.push(id.to_owned()))));
++        }
++        let name = match id {
++            "media" => tr("Music"),
++            "timer" => tr("Timer and focus"),
++            "lists" => tr("Stash, to do, notifications"),
++            _ => tr("Calendar"),
++        };
++        ui.text(name, row, 13.0, 600, if on { c.text } else { c.dim });
+     }
+ }
+ 
++/// The calendar as a block of the middle bubble's panel.
++pub(super) fn calendar_block(ui: &mut Ui, a: Rect) {
++    let n = ui.st.agenda(ui.st.day).len().clamp(1, 3);
++    calendar(ui, a, n, None);
++}
++pub(super) fn calendar_height(st: &State) -> f32 {
++    34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + st.agenda(st.day).len().clamp(1, 3) as f32 * EVENT + 8.0 + 40.0
++}
++
+ /// How many weeks the calendar of the clock shows: always as many as the longest month has, so that it stays as it is while
+ /// one turns its leaves.
+ const WEEKS: usize = 6;
+@@ -252,7 +334,7 @@ pub fn player_name(st: &State, source: &str) -> String {
      }
  }
  
@@ -545,12 +1550,77 @@ index d4e917d..6aed247 100644
      let (st, c) = (ui.st, ui.c);
      let Some(t) = &st.track else { return };
      let tint = music_color(st);
+@@ -338,11 +420,45 @@ fn media(ui: &mut Ui, r: Rect) {
+         }
+     }
+     use smooth_platform::media::Cmd;
++    // Shuffle and repeat stand on either side of the three buttons, where the player offers them.
++    let mark = |ui: &mut Ui, q: Rect, glyph: char, on: bool, label: &str, cmd: Cmd| {
++        ui.p.icon(glyph, q, 13.0, if on { c.good } else { c.dim });
++        if on {
++            ui.p.circle(q.cx(), q.bottom() - 1.0, 1.8, c.good);
++        }
++        ui.spot(q, label, 13.0, Act::Media(cmd));
++    };
++    if let Some(on) = t.shuffle {
++        let q = keys.cut_left(28.0).center(28.0, 28.0);
++        mark(ui, q, '\u{E8B1}', on, tr("Shuffle"), Cmd::Shuffle(!on));
++        keys.cut_left(4.0);
++    }
+     transport_keys(ui, keys.cut_left(128.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+-    keys.cut_left(18.0);
++    if let Some(mode) = t.repeat {
++        keys.cut_left(4.0);
++        let q = keys.cut_left(28.0).center(28.0, 28.0);
++        // Off, then the whole list, then the one song.
++        let next = match mode {
++            0 => 2,
++            2 => 1,
++            _ => 0,
++        };
++        mark(ui, q, if mode == 1 { '\u{E8ED}' } else { '\u{E8EE}' }, mode > 0, tr("Repeat"), Cmd::Repeat(next));
++    }
++    keys.cut_left(12.0);
+     loudness(ui, keys, &t.app);
+ }
+ 
++/// The program in the mixer that a player's sound comes from.
++pub fn player_session<'s>(st: &'s State, source: &str) -> Option<&'s smooth_platform::audio::Session> {
++    let app = st.apps.iter().find(|a| a.id.eq_ignore_ascii_case(source));
++    let windows = st.wins.iter().flat_map(|w| [w.aumid.as_str(), st.owner.get(&w.hwnd).map_or("", String::as_str)].map(|id| (id, w.exe.as_str())));
++    let programs = windows.chain(app.map(|a| (a.id.as_str(), a.target.as_str())));
++    let mixer = &st.sound.sessions;
++    let found = smooth_core::tasks::media_audio(source, mixer.iter().map(|s| s.exe.as_str()), programs, app.map_or("", |a| a.place.trim_end_matches('\\')));
++    found.and_then(|exe| mixer.iter().find(|s| s.exe == exe))
++}
++
+ /// The volume of the program that plays, not of the computer.
+ fn loudness(ui: &mut Ui, mut r: Rect, source: &str) {
+     let (st, c) = (ui.st, ui.c);
+@@ -400,7 +516,7 @@ pub(super) fn transport_keys(
+     }
+ }
+ 
+-fn timer(ui: &mut Ui, r: Rect) {
++pub(super) fn timer(ui: &mut Ui, r: Rect) {
+     let (st, c) = (ui.st, ui.c);
+     ui.card(r);
+     let mut a = r.inset(10.0, 9.0);
+@@ -825,6 +941,8 @@ mod tests {
+             at: std::time::Instant::now(),
+             can_next: false,
+             can_prev: false,
++            shuffle: None,
++            repeat: None,
+             can_seek: false,
+             source: Some(0),
+             sources: 1,
 diff --git a/crates/shell/src/views/hub.rs b/crates/shell/src/views/hub.rs
 new file mode 100644
-index 0000000..3371173
+index 0000000..99039db
 --- /dev/null
 +++ b/crates/shell/src/views/hub.rs
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,304 @@
 +//! What the middle bubble opens: blocks that can be added, taken away and put in any order.
 +
 +use super::Ctx;
@@ -608,13 +1678,16 @@ index 0000000..3371173
 +    std::env::var_os("USERPROFILE").map(|home| newest(std::path::Path::new(&home).join("Downloads"), false, 5)).unwrap_or_default()
 +}
 +
-+const ALL: [&str; 6] = ["games", "media", "devices", "folders", "screenshots", "downloads"];
++const ALL: [&str; 9] = ["games", "media", "devices", "folders", "screenshots", "downloads", "timer", "lists", "calendar"];
 +
 +fn name(id: &str) -> &'static str {
 +    match id {
 +        "games" => tr("Games"),
 +        "media" => tr("Now playing"),
 +        "devices" => tr("Device batteries"),
++        "timer" => tr("Timer and focus"),
++        "calendar" => tr("Calendar"),
++        "lists" => tr("Stash, to do, notifications"),
 +        "screenshots" => tr("Recent screenshots"),
 +        "downloads" => tr("Recent downloads"),
 +        _ => tr("Quick folders"),
@@ -669,6 +1742,9 @@ index 0000000..3371173
 +                24.0 + st.wireless.len() as f32 * 30.0
 +            }
 +        }
++        "timer" => 52.0,
++        "lists" => super::home::LISTS,
++        "calendar" => super::home::calendar_height(st),
 +        "screenshots" => 24.0 + if st.shots.len() > 3 { 2.0 * SHOT } else { SHOT },
 +        "downloads" => 24.0 + st.downloads.len().max(1) as f32 * 30.0,
 +        _ => 24.0 + 34.0,
@@ -768,6 +1844,13 @@ index 0000000..3371173
 +                    ui.center(tr("Nothing is playing"), r, 12.5, 400, c.dim);
 +                }
 +            }
++            "timer" => super::home::timer(ui, r),
++            "lists" => {
++                if let Some(on) = super::home::tab(st) {
++                    super::home::lists(ui, &mut r, on, super::home::LISTS - 56.0);
++                }
++            }
++            "calendar" => super::home::calendar_block(ui, r),
 +            "screenshots" => {
 +                ui.text(name(id), r.cut_top(24.0), 12.0, 600, c.dim);
 +                if st.shots.is_empty() {
@@ -843,10 +1926,10 @@ index 0000000..3371173
 +    }
 +}
 diff --git a/crates/shell/src/views/menu.rs b/crates/shell/src/views/menu.rs
-index 957e5c0..298b224 100644
+index 957e5c0..e6d7a20 100644
 --- a/crates/shell/src/views/menu.rs
 +++ b/crates/shell/src/views/menu.rs
-@@ -159,6 +159,18 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
+@@ -159,6 +159,19 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
              let lost = says(NOTE, tr("What is not saved in it is lost").into());
              vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
          }
@@ -856,6 +1939,7 @@ index 957e5c0..298b224 100644
 +                v.push(i(g::FOLDER, tr("Open in Steam library"), Act::Url(format!("steam://nav/games/details/{id}"))));
 +            } else if !path.to_lowercase().ends_with(".url") {
 +                let program = if path.to_lowercase().ends_with(".lnk") { smooth_platform::games::link_target(path).unwrap_or_else(|| path.clone()) } else { path.clone() };
++                v.push(i(g::SHIELD, tr("Run as administrator"), Act::RunAdmin(path.clone())));
 +                v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(program)));
 +            }
 +            v.push(None);
@@ -865,8 +1949,34 @@ index 957e5c0..298b224 100644
          Menu::File(path) => {
              let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
              // The search finds files that are on no list.
+@@ -314,19 +327,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
+             let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));
+             super::settings::details().map(line).into()
+         }
+-        Menu::Power => {
+-            let mut v = vec![i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)), i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep))];
+-            if st.can_hibernate {
+-                v.push(i(g::HIBERNATE, tr("Hibernate"), Act::Session(Session::Hibernate)));
+-            }
+-            v.extend([
+-                i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
+-                None,
+-                i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+-                i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+-            ]);
+-            v
+-        }
++        Menu::Power => vec![
++            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
++            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
++            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
++            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
++        ],
+         Menu::Tray(pid, key) => {
+             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
+             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone())), i(g::HIDE, tr("Hide this icon"), super::quick::toggle_hidden(key.clone()))];
 diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
-index 9bf5a62..e82ea19 100644
+index 9bf5a62..7f0021f 100644
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -2,6 +2,7 @@
@@ -877,28 +1987,97 @@ index 9bf5a62..e82ea19 100644
  pub mod marks;
  pub mod menu;
  pub mod note;
-@@ -117,7 +118,7 @@ pub fn topics(w: &What) -> u32 {
+@@ -71,6 +72,7 @@ pub fn title(st: &State, w: &What) -> String {
+         What::Quick(_) => tr("Quick settings").into(),
+         What::Weather => tr("Weather").into(),
+         What::Windows(id) => st.app_name(id),
++        What::Ghost(_) => String::new(),
+         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
+         What::Settings(_) => tr("Settings").into(),
+         What::Welcome(_) => smooth_core::APP.into(),
+@@ -92,9 +94,10 @@ pub fn topics(w: &What) -> u32 {
+     use topic::*;
+     match w {
+         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
+-        What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
++        What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD | NOTES,
+         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
+-        What::Island(I::ShowDesktop) => 0,
++        What::Island(I::ShowDesktop) => POWER,
++        What::Island(I::Devices) | What::Widget(I::Devices) => POWER,
+         What::Island(I::Desktops) => APPS,
+         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
+         What::Island(I::Memory) => MEMORY,
+@@ -117,13 +120,14 @@ pub fn topics(w: &What) -> u32 {
          What::Shot => PILL | LISTS | ICONS | VIEW,
          What::Update => UPDATE | VIEW,
          What::Switcher => VIEW | ICONS | EDIT,
 -        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
-+        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | MEDIA,
++        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | MEDIA | NOTES,
          What::Weather => WEATHER | VIEW,
          What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
          What::Carried(_) => APPS | ICONS,
++        What::Ghost(_) => ICONS,
+         What::Menu(Menu::Keyboard) => VIEW | KEYBOARD,
+         What::Menu(Menu::Desktops) => VIEW | APPS,
+-        What::Menu(_) => VIEW,
++        What::Menu(_) => VIEW | ICONS,
+         What::Tip(_) => 0,
+         What::Note => NOTES | ICONS,
+         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
+@@ -216,6 +220,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+         What::Quick(q) => quick::size(st, ctx, *q),
+         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
+         What::Carried(_) => widgets::PREVIEW,
++        What::Ghost(_) => (36.0, 36.0),
+         What::Menu(m) => menu::size(st, sh, ctx, m),
+         What::Note => note::size(st, sh),
+         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
+@@ -239,6 +244,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+         What::Island(_) => (w.min(h) / 2.0).min(24.0),
+         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
+         What::Carried(_) => 15.0,
++        What::Ghost(_) => 10.0,
+         What::Tip(_) => 11.0,
+         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
+         _ => 28.0,
+@@ -261,6 +267,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
+         What::Switcher => switcher::draw(ui),
+         What::Quick(q) => quick::draw(ui, *q),
+         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
++        What::Ghost(key) => {
++            let a = ui.p.area();
++            ui.picture(&IconRef::File(key.trim_start_matches("game:").to_string()), a.center(32.0, 32.0));
++        }
+         What::Menu(m) => menu::draw(ui, m),
+         What::Note => note::draw(ui),
+         What::Tip(t) => {
 diff --git a/crates/shell/src/views/quick.rs b/crates/shell/src/views/quick.rs
-index 6c43ee5..1aec702 100644
+index 6c43ee5..4fee629 100644
 --- a/crates/shell/src/views/quick.rs
 +++ b/crates/shell/src/views/quick.rs
-@@ -225,6 +225,7 @@ fn foot_height(st: &State) -> f32 {
+@@ -186,7 +186,7 @@ pub fn useful(st: &State, t: Tile) -> bool {
+ }
+ /// Those of one kind that are shown, in their order.
+ fn tiles(st: &State, wide: bool) -> Vec<Tile> {
+-    st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide && useful(st, *t)).collect()
++    st.cfg.quick.tiles.iter().copied().filter(|t| st.cfg.quick.is_wide(*t) == wide && useful(st, *t)).collect()
+ }
+ const WIDE: (usize, f32) = (2, 62.0);
+ const SMALL: (usize, f32) = (4, 66.0);
+@@ -225,6 +225,11 @@ fn foot_height(st: &State) -> f32 {
  
  pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
      let h = match q {
 +        Quick::Hub => return super::hub::size(st, ctx),
++        Quick::Notes => {
++            let list: f32 = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
++            return (W, (PAD * 2.0 + 48.0 + if list > 0.0 { list } else { 90.0 }).min(ctx.h - 24.0));
++        }
          Quick::Main => {
              let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
              PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
-@@ -242,8 +243,12 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
+@@ -242,8 +247,13 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
  }
  
  pub fn draw(ui: &mut Ui, q: Quick) {
@@ -908,14 +2087,275 @@ index 6c43ee5..1aec702 100644
      let a = ui.p.area().inset(PAD, PAD);
      match q {
 +        Quick::Hub => {}
++        Quick::Notes => notifications(ui, a),
          Quick::Main => main(ui, a),
          Quick::Tray => {
              let mut a = a;
-@@ -825,6 +830,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
+@@ -396,11 +406,20 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
+             };
+             wide(ui, r, t, g::VPN, "VPN", sub, on.is_some(), dial(st), Some(open(Quick::Vpn)));
          }
-         Quick::Main if st.mixer => sessions(ui, a),
-         Quick::Main => small_tiles(ui, a),
-+        Quick::Hub => {}
+-        _ => {}
++        _ => {
++            let (glyph, name, on, act) = tile_parts(ui, t);
++            wide(ui, r, t, glyph, name, "", on == Some(true), act, None);
++        }
      }
  }
  
+ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
++    let (glyph, name, on, act) = tile_parts(ui, t);
++    small(ui, r, t, glyph, name, on, act);
++}
++
++/// The picture, name, state and click of a tile, for either size.
++fn tile_parts(ui: &Ui, t: Tile) -> (char, &'static str, Option<bool>, Act) {
+     let (st, dark) = (ui.st, ui.c.dark);
+     let (mut glyph, mut name) = tile(t);
+     let (on, act) = match t {
+@@ -429,9 +448,13 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
+         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+         Tile::Project => (None, Act::Url(smooth_platform::util::system("DisplaySwitch.exe"))),
+         Tile::Accessibility => (None, page(t)),
+-        _ => return,
++        Tile::Network => (Some(st.net.online), Act::Open(What::Quick(Quick::Wifi))),
++        Tile::Bluetooth => (st.net.bluetooth, Act::Open(What::Quick(Quick::Bluetooth))),
++        Tile::Sound => (Some(!st.sound.muted), Act::Open(What::Quick(Quick::Sound))),
++        Tile::Power => (None, Act::Open(What::Quick(Quick::Power))),
++        Tile::Vpn => (None, Act::Open(What::Quick(Quick::Vpn))),
+     };
+-    small(ui, r, t, glyph, name, on, act);
++    (glyph, name, on, act)
+ }
+ 
+ fn small_tiles(ui: &mut Ui, mut a: Rect) {
+@@ -518,7 +541,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
+     let mut foot = a.cut_top(36.0);
+     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
+     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+-    ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
++    ui.icon_button(foot.cut_right(36.0), '\u{E70F}', tr("Edit tiles"), Act::Open(What::Settings(Page::Quick)));
+     if let Some(b) = &st.battery {
+         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, battery_color(b, &c, c.text));
+         foot.cut_left(6.0);
+@@ -825,6 +848,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
+         }
+         Quick::Main if st.mixer => sessions(ui, a),
+         Quick::Main => small_tiles(ui, a),
++        Quick::Hub => super::home::body(ui),
++        Quick::Notes => note_cards(ui),
+     }
+ }
+ 
+@@ -984,3 +1009,61 @@ mod tests {
+         assert!(area.h < whole && list.spots.last().unwrap().r.bottom() == whole);
+     }
+ }
++
++const GROUP_HEAD: f32 = 30.0;
++const CARD: f32 = 74.0;
++
++/// The notifications of each app together, the app with the newest one first.
++fn by_app(st: &State) -> Vec<Vec<usize>> {
++    let mut all: Vec<usize> = (0..st.notes.len()).collect();
++    all.sort_by_key(|i| std::cmp::Reverse(st.notes[*i].at));
++    let mut groups: Vec<Vec<usize>> = vec![];
++    for i in all {
++        match groups.iter_mut().find(|g| st.notes[g[0]].app == st.notes[i].app) {
++            Some(g) => g.push(i),
++            None => groups.push(vec![i]),
++        }
++    }
++    groups
++}
++
++fn notifications(ui: &mut Ui, mut a: Rect) {
++    let (st, c) = (ui.st, ui.c);
++    let mut top = a.cut_top(36.0);
++    if !st.notes.is_empty() {
++        ui.button(top.cut_right(86.0).inset(0.0, 3.0), None, tr("Clear all"), Kind::Normal, Act::NotesClear);
++    }
++    ui.text(tr("Notifications"), top, 14.0, 600, c.text);
++    a.cut_top(12.0);
++    if st.notes_denied {
++        ui.button(a.center(170.0, 32.0), None, tr("Allow in Windows settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
++    } else if st.notes.is_empty() {
++        ui.center(tr("No new notifications"), a, 13.0, 400, c.dim);
++    } else {
++        let high = by_app(st).iter().map(|g| GROUP_HEAD + g.len() as f32 * CARD).sum();
++        ui.out.body = Some((a, high));
++    }
++}
++
++fn note_cards(ui: &mut Ui) {
++    let (st, c) = (ui.st, ui.c);
++    let mut a = ui.p.area();
++    for group in by_app(st) {
++        let mut head = a.cut_top(GROUP_HEAD);
++        ui.sender(&st.notes[group[0]], head.cut_left(22.0).center(18.0, 18.0));
++        head.cut_left(8.0);
++        ui.text(&st.notes[group[0]].app, head, 12.5, 600, c.text);
++        for i in group {
++            let n = &st.notes[i];
++            let card = a.cut_top(CARD).inset(0.0, 3.0);
++            ui.p.fill(card, 12.0, c.track);
++            ui.spot(card, &format!("{}: {}. {}", n.app, n.title, n.body), 8.0, Act::NoteOpen(n.id));
++            let mut r = card.inset(12.0, 6.0);
++            let mut first = r.cut_top(20.0);
++            ui.icon_button(first.cut_right(24.0).center(22.0, 22.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
++            ui.right(&super::home::ago(st, n.at), first.cut_right(52.0), 11.5, 400, c.faint);
++            ui.text(&n.title, first, 13.0, 600, c.text);
++            ui.p.text(&n.body.replace('\n', " "), r, smooth_compose::TextStyle { size: 12.0, weight: 400, align: smooth_compose::Align::Left, color: c.dim, wrap: true });
++        }
++    }
++}
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 5ef7dd4..6fbd2f1 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -328,6 +328,7 @@ pub fn island_name(i: Island) -> &'static str {
+         Island::ScreenTime => tr("Screen time"),
+         Island::Wallpaper => tr("Wallpaper"),
+         Island::ShowDesktop => tr("Show desktop"),
++        Island::Devices => tr("Device batteries"),
+     }
+ }
+ 
+@@ -524,6 +525,9 @@ fn page_rows(l: &mut List, p: Page) {
+ }
+ 
+ fn general(l: &mut List) {
++    l.section(tr("Games, playtime and settings"));
++    l.button(tr("Back up"), tr("To Documents\\Smooth backup"), tr("Back up now"), Act::Backup(false));
++    l.button(tr("Restore"), tr("Brings back what was copied there"), tr("Restore"), Act::Backup(true));
+     let st = l.ui.st;
+     let cfg = &st.cfg;
+     l.section(tr("Basics"));
+@@ -532,6 +536,9 @@ fn general(l: &mut List) {
+     let widest = all.iter().map(|l| l.name()).chain([tr("Auto")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+     l.select(tr("Language"), "", label, widest, Menu::Language);
+     l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
++    l.toggle(tr("Leave my name out"), "", cfg.general.hide_name, |c| c.general.hide_name ^= true);
++    l.field(tr("Your own greeting"), tr("Empty greets you by the time of day"), Field::Greeting, tr("Good morning"));
++    l.pick(tr("Open the player by resting on the music"), "", picks!(cfg.bar.hover_open, bar.hover_open; tr("Off") => 0, tr("1 s") => 1, tr("2 s") => 2, tr("5 s") => 5));
+     let size = st.size.unwrap_or(cfg.general.size);
+     l.amount(tr("Size"), &format!("{size}%"), (size - General::SIZE_MIN) / (General::SIZE_MAX - General::SIZE_MIN), Slide::Size);
+     l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
+@@ -1001,7 +1008,7 @@ fn home(l: &mut List) {
+ 
+ fn quick(l: &mut List) {
+     let st = l.ui.st;
+-    let there = |t: &Tile, wide| t.wide() == wide && super::quick::useful(st, *t);
++    let there = |t: &Tile, wide| st.cfg.quick.is_wide(*t) == wide && super::quick::useful(st, *t);
+     for (wide, title) in [(true, tr("Wide tiles")), (false, tr("Small tiles"))] {
+         l.section(title);
+         let shown: Vec<Tile> = st.cfg.quick.tiles.iter().copied().filter(|t| there(t, wide)).collect();
+@@ -1023,9 +1030,12 @@ fn quick(l: &mut List) {
+ fn tile(l: &mut List, t: Tile, places: Option<(bool, bool)>) {
+     let name = super::quick::tile(t).1;
+     let detail = if t == Tile::DarkMode { tr("Of Windows and the apps") } else { "" };
+-    let Some(r) = l.card(name, detail, 120.0) else { return };
++    let Some(r) = l.card(name, detail, 200.0) else { return };
+     l.ui.toggle(r, ROW_PAD, ROW_RADIUS, places.is_some(), name, Act::Set(Rc::new(move |c| c.quick.toggle(t))));
+     let Some((before, after)) = places else { return };
++    let size = rect(r.right() - ROW_PAD - 204.0, r.cy() - 15.0, 76.0, 30.0);
++    let words = if l.ui.st.cfg.quick.is_wide(t) { tr("Wide") } else { tr("Small") };
++    l.ui.button(size, None, words, Kind::Normal, Act::Set(Rc::new(move |c| c.quick.resize(t))));
+     let mut a = rect(r.right() - ROW_PAD - 122.0, r.cy() - 16.0, 68.0, 32.0);
+     for (there, back, glyph, label) in [(before, true, g::UP, tr("Move up")), (after, false, g::DOWN, tr("Move down"))] {
+         let b = a.cut_left(34.0).center(32.0, 32.0);
+@@ -1039,6 +1049,7 @@ fn search(l: &mut List) {
+     let st = l.ui.st;
+     let cfg = &st.cfg;
+     l.section(tr("Search"));
++    l.field(tr("Tavily key"), tr("Shows a written answer inside search. Stays on this PC"), Field::Tavily, "tvly-...");
+     let name = Engine::KNOWN.iter().find(|k| k.0 == cfg.search.engine).map_or(tr("Another one"), |k| k.1);
+     let widest = Engine::KNOWN.iter().map(|k| k.1).chain([tr("Another one")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+     l.select(tr("Search the web with"), "", name, widest, Menu::Engine);
+diff --git a/crates/shell/src/views/start.rs b/crates/shell/src/views/start.rs
+index 17ab992..92d531f 100644
+--- a/crates/shell/src/views/start.rs
++++ b/crates/shell/src/views/start.rs
+@@ -115,8 +115,13 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
+         // Enough for any of them, so that it stays as it is while going through the list.
+         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
++        // Room for an answer, once one is offered.
++        let list = if st.results.iter().any(|h| matches!(h.act, Act::WebSearch(_))) { list.max(320.0) } else { list };
+         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+     }
++    if st.search_only {
++        return (640.0f32.min(ctx.w - 24.0), PAD + 48.0 + PAD);
++    }
+     rest(st, ctx)
+ }
+ /// While nothing is looked for.
+@@ -140,13 +145,16 @@ pub fn draw(ui: &mut Ui) {
+     if searching(st) {
+         return results(ui, a);
+     }
++    if st.search_only {
++        return;
++    }
+     let mut foot = a.cut_bottom(40.0);
+     a.cut_bottom(10.0);
+     ui.out.body = Some((a, list_height(st)));
+ 
+     // From the right. The first one behind a menu, so that no single click turns the computer off.
+     let mut buttons =
+-        vec![(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))), (g::LOCK, tr("Lock"), Act::Session(Session::Lock)), (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into()))];
++        vec![(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))), (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into()))];
+     if st.cfg.search.places {
+         // By the names Windows has for them, wherever they are.
+         buttons.extend(
+@@ -422,6 +430,27 @@ fn list(ui: &mut Ui, mut a: Rect) {
+     }
+ }
+ 
++/// Tavily's written answer, in the pane beside the list.
++fn answer(ui: &mut Ui, mut a: Rect, words: &str) {
++    let (st, c) = (ui.st, ui.c);
++    let asked = st.web.as_ref().is_some_and(|w| w.0 == words);
++    match st.web.as_ref().filter(|w| w.0 == words).and_then(|w| w.1.as_ref()) {
++        Some(Ok(text)) if !text.is_empty() => {
++            ui.text(tr("Quick answer"), a.cut_top(22.0), 11.5, 600, c.dim);
++            ui.p.text(text, a, smooth_compose::TextStyle { size: 14.0, weight: 400, align: smooth_compose::Align::Left, color: c.text, wrap: true });
++        }
++        Some(Ok(_)) => ui.center(tr("No answer found"), a, 13.0, 400, c.dim),
++        Some(Err(why)) => {
++            ui.center(tr("Search failed. Check the key"), a.cut_top(a.h / 2.0), 13.0, 600, c.text);
++            ui.center(why, a.cut_top(22.0), 11.5, 400, c.dim);
++        }
++        None if asked => ui.center(tr("Searching..."), a, 13.0, 400, c.dim),
++        None => {
++            ui.button(a.center(a.w.min(200.0), 36.0), None, tr("Search here"), Kind::Primary, Act::WebSearch(words.to_string()));
++        }
++    }
++}
++
+ fn results(ui: &mut Ui, mut a: Rect) {
+     let (st, c) = (ui.st, ui.c);
+     let mut foot = a.cut_bottom(20.0);
+@@ -470,6 +499,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
+     let Some(h) = st.results.get(st.selected) else { return };
+     ui.card(side);
+     side = side.inset(14.0, 16.0);
++    if let Act::WebSearch(words) = &h.act {
++        return answer(ui, side, words);
++    }
+     let file = matches!(h.icon, IconRef::File(_));
+     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
+     match &h.icon {
+diff --git a/crates/shell/src/views/widgets.rs b/crates/shell/src/views/widgets.rs
+index 308c3ca..642827a 100644
+--- a/crates/shell/src/views/widgets.rs
++++ b/crates/shell/src/views/widgets.rs
+@@ -973,6 +973,8 @@ mod tests {
+             at: std::time::Instant::now(),
+             can_next: true,
+             can_prev: true,
++            shuffle: None,
++            repeat: None,
+             can_seek: false,
+             sources: 1,
+             source: None,
